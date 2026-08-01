@@ -1,4 +1,17 @@
 <title>True North K9</title>
+.fade {
+    opacity: 0;
+    animation: fadeIn 3s ease-in forwards;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
 <style>
 body {
     background-color: black;
@@ -15,7 +28,9 @@ body {
 </head>
 
 <body>
-Coming Soon
+<div class="fade">
+    Coming Soon
+</div>
 </body>
 
 </html>
