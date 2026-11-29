@@ -1,16 +1,20 @@
+import Image from "next/image";
 import Link from "next/link";
-import PhotoPlaceholder from "@/components/PhotoPlaceholder";
 import { trainer } from "@/lib/content";
 
 export default function MeetAaronTeaser() {
   return (
     <section className="site-gutter section-space bg-navy-900 text-cream-50">
       <div className="grid max-w-6xl items-center gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)] lg:gap-16">
-        <PhotoPlaceholder
-          label="Aaron working with a dog"
-          detail="Replace with a relaxed, candid portrait outdoors or in a client home."
-          className="aspect-[4/5] w-full max-w-[420px] rounded-2xl"
-        />
+        <div className="relative aspect-[4/5] w-full max-w-[420px] overflow-hidden rounded-2xl">
+          <Image
+            src="/images/aaron-working-with-dog.webp"
+            alt="Aaron Busby working with a dog"
+            fill
+            sizes="(min-width: 640px) 420px, calc(100vw - 48px)"
+            className="object-cover"
+          />
+        </div>
         <div className="max-w-xl">
           <p className="font-serif text-base italic tracking-wide text-gold-400">
             Meet Your Trainer
