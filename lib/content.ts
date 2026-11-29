@@ -29,7 +29,7 @@ export const services: Service[] = [
   {
     id: "puppy-foundation",
     category: "training",
-    name: "Puppy Foundation",
+    name: "Beginner Foundation",
     price: "$600",
     description:
       "Build the foundation for a well-mannered dog. This course focuses on basic obedience, clear communication, socialization, and the common challenges that come with raising a puppy or young dog, giving you the tools to give your dog direction from the start. This course will cover in depth:",
