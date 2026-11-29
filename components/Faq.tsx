@@ -14,7 +14,7 @@ const questions = [
   {
     title: "Can you help beyond basic obedience?",
     description:
-      "Yes. Expanded Obedience builds on basic skills. Private Training addresses specific goals or behaviors, and Canine Good Citizen Prep and Test includes three weekly one-hour sessions covering preparation for all 10 test items and the official CGC test.",
+      "Yes. Expanded Obedience builds on basic skills. Private Training addresses specific goals or behaviors, and Canine Good Citizen Prep and Evaluation includes three weekly one-hour sessions covering preparation for all 10 test items and the official CGC evaluation.",
   },
   {
     title: "Do you offer care services too?",

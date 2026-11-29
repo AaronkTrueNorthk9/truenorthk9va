@@ -60,7 +60,14 @@ export function ServiceDetails({ service }: { service: Service }) {
         </ul>
       )}
       {service.link && (
-        <a href={service.link.href} className="mt-5 inline-block text-sm font-medium text-navy-900 underline underline-offset-4 hover:text-gold-600">{service.link.label}</a>
+        <a
+          href={service.link.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-5 inline-block text-sm font-medium text-navy-900 underline underline-offset-4 hover:text-gold-600"
+        >
+          {service.link.label}
+        </a>
       )}
     </div>
   );

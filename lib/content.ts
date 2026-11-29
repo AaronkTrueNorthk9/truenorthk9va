@@ -72,10 +72,10 @@ export const services: Service[] = [
   {
     id: "canine-good-citizen",
     category: "training",
-    name: "Canine Good Citizen Prep and Test",
+    name: "Canine Good Citizen Prep and Evaluation",
     price: "$300",
     description:
-      "This course includes three one-hour sessions with Aaron, held one week apart, covering preparation for all 10 Canine Good Citizen test items and the official CGC test.",
+      "This course includes three one-hour sessions with Aaron, held one week apart, covering preparation for all 10 Canine Good Citizen test items and the official CGC evaluation.",
     link: {
       label: "Read about the Canine Good Citizen test",
       href: "https://www.akc.org/products-services/training-programs/canine-good-citizen/",
