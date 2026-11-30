@@ -25,7 +25,7 @@ const luksDeco = localFont({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://truenorthk9.vercel.app"),
+  metadataBase: new URL("https://truenorthk9va.com"),
   title: "True North K9 | Dog Training in Fredericksburg, VA",
   description:
     "Give your dog direction. AKC certified dog training serving Fredericksburg, Stafford, and Spotsylvania, VA: puppy foundations, expanded obedience, private training, Canine Good Citizen preparation, and dog sitting.",
