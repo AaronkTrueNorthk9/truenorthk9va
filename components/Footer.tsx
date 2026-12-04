@@ -20,7 +20,7 @@ export default function Footer() {
           <dl className="mt-8 space-y-2 text-sm text-cream-100/75">
             <div className="flex gap-2">
               <dt className="shrink-0 text-cream-50">Email:</dt>
-              <dd className="break-all">{business.email}</dd>
+              <dd className="break-all"><a href={`mailto:${business.email}`}>{business.email}</a></dd>
             </div>
             <div className="flex gap-2">
               <dt className="shrink-0 text-cream-50">Service Area:</dt>

@@ -220,7 +220,7 @@ export const corePrinciples: Principle[] = [
 export const testimonials = [
   {
     quote:
-      "Aaron is very kind and professional. He is knowledgeable with dog behavior and how to correct it. He also knows how to differentiate various commands based off of the dogs needs or behavior. He takes the time to get to know the client and you can just definitely tell he genuinely cares about the success of a dog’s training. He goes above and beyond to provide additional feedback or methods, And his classes always began and ended on time. I would highly recommend Aaron to help with your dog’s training.",
+      "Aaron is very kind and professional. He is knowledgeable with dog behavior and how to correct it. He also knows how to differentiate various commands based off of the dog’s needs or behavior. He takes the time to get to know the client and you can just definitely tell he genuinely cares about the success of a dog’s training. He goes above and beyond to provide additional feedback or methods, and his classes always began and ended on time. I would highly recommend Aaron to help with your dog’s training.",
     author: "Jennifer E.",
     date: "Sep 9, 2026",
   },
