@@ -10,6 +10,7 @@ export const schedules: Record<string, string> = {
   "puppy-foundation": "8 weeks · 1 hour each week",
   "expanded-obedience": "8 weeks · 1 hour each week",
   "canine-good-citizen": "3 weeks · 1 hour each week",
+  "cgc-test": "30 minutes",
   "private-training": "One-on-one · 1-hour session",
   "30-minute-visit": "30-minute home visit",
   "1-hour-visit": "1-hour walk and visit",
@@ -24,7 +25,7 @@ export function Price({ service, compact = false }: { service: Service; compact?
       </p>
       {service.price && (
         <p className="mt-2 text-sm text-navy-900/65">
-          {service.category === "care" ? "per visit" : service.id === "private-training" ? "per hour" : "complete course"}
+          {service.category === "care" ? "per visit" : service.id === "private-training" ? "per hour" : service.id === "cgc-test" ? "per test" : "complete course"}
         </p>
       )}
     </div>

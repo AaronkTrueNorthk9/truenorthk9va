@@ -2,7 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import Link from "next/link";
-import { services, consultation } from "@/lib/content";
+import { services, consultation, BOOKSY_URL } from "@/lib/content";
 
 type Service = "training" | "care";
 type Status = "idle" | "submitting" | "success" | "error";
@@ -66,7 +66,7 @@ export default function GetStartedForm({
   const isConsultation = trainingInterest === consultation.name;
   const selectedCourse = services.find((item) =>
     item.name === trainingInterest &&
-    ["puppy-foundation", "expanded-obedience", "canine-good-citizen"].includes(item.id),
+    ["puppy-foundation", "expanded-obedience", "canine-good-citizen", "cgc-test"].includes(item.id),
   );
   const [status, setStatus] = useState<Status>("idle");
   const [errorMessage, setErrorMessage] = useState("");
@@ -359,9 +359,22 @@ export default function GetStartedForm({
       )}
 
       {status === "error" && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{errorMessage}</p>}
-      <button type="submit" disabled={status === "submitting"} className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-gold-500 px-8 py-3 text-base font-medium text-navy-950 transition-colors hover:bg-gold-400 disabled:opacity-60 sm:w-auto">
-        {status === "submitting" ? "Sending..." : service === "training" ? (isConsultation ? "Send Consultation Request" : "Send Training Request") : "Send Care Request"}
-      </button>
+      <div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <button type="submit" disabled={status === "submitting"} className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-gold-500 px-8 py-3 text-base font-medium text-navy-950 transition-colors hover:bg-gold-400 disabled:opacity-60 sm:w-auto">
+            {status === "submitting" ? "Sending..." : service === "training" ? (isConsultation ? "Send Consultation Request" : "Send Training Request") : "Send Care Request"}
+          </button>
+          <a
+            href={BOOKSY_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-12 w-full items-center justify-center rounded-full border-2 border-gold-500 bg-transparent px-8 py-3 text-base font-medium text-navy-900 no-underline transition-colors hover:bg-gold-500/10 hover:no-underline sm:w-auto"
+          >
+            Book Online Now
+          </a>
+        </div>
+        <p className="mt-3 text-sm text-navy-900/65">Have questions first? Send a request. Ready to pick a time? Book online.</p>
+      </div>
     </form>
   );
 }

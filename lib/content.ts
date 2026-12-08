@@ -1,5 +1,8 @@
 // Single source of truth for site copy. Swap placeholders for real info as it's finalized.
 
+// Booksy online booking page (live Booksy profile for True North K9).
+export const BOOKSY_URL = "https://booksy.com/en-us/1922413_true-north-k9_pet-services_134578_fredericksburg";
+
 export const business = {
   name: "True North K9",
   tagline: "Give Your Dog Direction.",
@@ -80,6 +83,14 @@ export const services: Service[] = [
       label: "Read about the Canine Good Citizen test",
       href: "https://www.akc.org/products-services/training-programs/canine-good-citizen/",
     },
+  },
+  {
+    id: "cgc-test",
+    category: "training",
+    name: "CGC Test (Evaluation Only)",
+    price: "$20",
+    description:
+      "Have a trained dog that needs a Canine Good Citizen evaluation? This is for the test only. We would meet at a public place like Home Depot or Tractor Supply.",
   },
   {
     id: "private-training",
