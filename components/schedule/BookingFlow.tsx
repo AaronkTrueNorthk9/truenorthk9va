@@ -128,7 +128,7 @@ export default function BookingFlow({ services, initialService = null }: { servi
             <label className="mt-4 block text-sm font-semibold text-navy-900">Health issues or food allergies (optional)<textarea className={fieldClass} rows={2} value={form.health_notes} onChange={set("health_notes")} /></label>
             {isCgcTest ? (
               <fieldset className="mt-4">
-                <legend className="text-sm font-semibold text-navy-900">Where should we meet for the CGC evaluation?</legend>
+                <legend className="text-sm font-semibold text-navy-900">CGC evaluations are best done in public. Which place do you prefer?</legend>
                 <div className="mt-2 grid gap-2">
                   {[...CGC_PLACES, "other"].map((p) => (
                     <label key={p} className={"flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border bg-white px-4 py-3 text-sm text-navy-900 " + (place === p ? "border-gold-500 bg-gold-400/10" : "border-navy-900/12")}>
