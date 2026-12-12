@@ -55,7 +55,45 @@ export default function BookingFlow({ services, initialService = null }: { servi
     if (r.status === 409) { setSlot(null); setStep(1); await loadTimes(service); }
   }
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
-  const detailsOk = form.client_name.trim() && form.phone.trim() && /^\S+@\S+\.\S+$/.test(form.email) && form.address.trim() && (!isCgcTest || (place && (place !== "other" || otherPlace.trim())));
+  // Required-field hints: Continue stays tappable; tapping it with something missing highlights the fields instead of moving on.
+  const [tried, setTried] = useState(false);
+  useEffect(() => { setTried(false); }, [step, service?.id]); // eslint-disable-line react-hooks/set-state-in-effect -- reset hints when the step or service changes
+  const errs: Record<string, string> = {};
+  if (step === 1 && !slot) errs.slot = "Please pick a time";
+  if (step === 2) {
+    if (!form.client_name.trim()) errs.client_name = "Please enter your name";
+    const digits = form.phone.replace(/\D/g, "").length;
+    if (!form.phone.trim()) errs.phone = "Please enter your phone number";
+    else if (digits < 10 || digits > 15) errs.phone = "Please enter a valid phone number";
+    if (!form.email.trim()) errs.email = "Please enter your email";
+    else if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) errs.email = "Please enter a valid email address";
+    if (isCgcTest) {
+      if (!place) errs.place = "Please choose a place";
+      else if (place === "other" && !otherPlace.trim()) errs.other = "Please enter the dog-friendly place";
+    } else if (!form.address.trim()) errs.address = "Please enter your address or meeting spot";
+  }
+  const order = ["slot", "client_name", "phone", "email", "address", "place", "other"];
+  const missing = order.filter((k) => errs[k]);
+  const shown = (k: string) => tried && !!errs[k];
+  const hasErrors = tried && missing.length > 0;
+  function goToField(k: string) {
+    const box = document.querySelector<HTMLElement>(`[data-field="${k}"]`);
+    if (!box) return;
+    box.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+    const target = (box.matches("input, textarea, select, button") ? box : box.querySelector<HTMLElement>("input, textarea, select, button"));
+    target?.focus({ preventScroll: true });
+  }
+  function next() {
+    if (missing.length) {
+      setTried(true);
+      const first = missing[0];
+      requestAnimationFrame(() => goToField(first));
+      return;
+    }
+    setTried(false);
+    setStep(step + 1);
+  }
+  const bad = (k: string) => (shown(k) ? " !border-red-600 ring-2 ring-red-500/30" : "");
 
   if (status === "done" && service && slot) {
     return (
@@ -104,20 +142,25 @@ export default function BookingFlow({ services, initialService = null }: { servi
         {step === 1 && service && (
           <div>
             <div className="flex items-center justify-between gap-3 rounded-xl bg-gold-400/15 px-4 py-3 text-sm text-navy-900"><span><span className="font-semibold">{service.name}</span> · {durationLabel(service.minutes)}{service.weeks > 1 ? " × " + service.weeks + " weeks" : ""} · {service.price}</span><button type="button" onClick={() => { setError(""); setSlot(null); setStep(0); }} className="min-h-10 shrink-0 rounded-full border border-navy-900/20 bg-white px-4 text-xs font-semibold text-navy-900">Change service</button></div>
-            <h3 className="mt-5 text-xl font-semibold text-navy-900">Pick a time</h3>
+            <h3 className="mt-5 text-xl font-semibold text-navy-900">Pick a time <Req /></h3>
+            <RequiredHint />
             <p className="mt-1 text-sm text-navy-900/60">{service.weeks > 1 ? "Only times open every week for all " + service.weeks + " weeks are shown." : "Only times Aaron is actually free are shown."}</p>
             {service.publicPlace && <p className="mt-3 rounded-xl border border-gold-600/40 bg-gold-400/10 px-4 py-3 text-sm leading-relaxed text-navy-900/85">{CGC_PUBLIC_PLACE_NOTE}</p>}
-            {days === null ? <p className="mt-6 text-sm text-navy-900/60">Loading open times…</p> : <SlotPicker days={days} weeks={service.weeks} value={slot} onChange={setSlot} />}
+            <div data-field="slot" tabIndex={-1} aria-invalid={shown("slot") || undefined} className={"mt-1 rounded-2xl outline-none" + (shown("slot") ? " ring-2 ring-red-600 ring-offset-4 ring-offset-cream-50" : "")}>
+              {days === null ? <p className="mt-6 text-sm text-navy-900/60">Loading open times…</p> : <SlotPicker days={days} weeks={service.weeks} value={slot} onChange={setSlot} />}
+            </div>
+            <FieldError show={shown("slot")} msg={errs.slot} />
           </div>
         )}
         {step === 2 && service && slot && (
           <div>
             <h3 className="text-xl font-semibold text-navy-900">Your details</h3>
+            <RequiredHint />
             <p className="mt-1 text-sm text-navy-900/65">{service.name} · {fmtDate(slot.date, { weekday: "short", month: "short", day: "numeric" })} · {fmtTime(slot.start)}</p>
             {service.publicPlace && <p className="mt-3 rounded-xl border border-gold-600/40 bg-gold-400/10 px-4 py-3 text-sm leading-relaxed text-navy-900/85">{CGC_PUBLIC_PLACE_NOTE}</p>}
-            <label className="mt-4 block text-sm font-semibold text-navy-900">Full name<input className={fieldClass} autoComplete="name" value={form.client_name} onChange={set("client_name")} /></label>
-            <label className="mt-4 block text-sm font-semibold text-navy-900">Mobile phone<input className={fieldClass} type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={set("phone")} /></label>
-            <label className="mt-4 block text-sm font-semibold text-navy-900">Email<input className={fieldClass} type="email" autoComplete="email" value={form.email} onChange={set("email")} /></label>
+            <div data-field="client_name"><label className="mt-4 block text-sm font-semibold text-navy-900">Full name <Req /><input className={fieldClass + bad("client_name")} autoComplete="name" aria-required="true" aria-invalid={shown("client_name") || undefined} value={form.client_name} onChange={set("client_name")} /></label><FieldError show={shown("client_name")} msg={errs.client_name} /></div>
+            <div data-field="phone"><label className="mt-4 block text-sm font-semibold text-navy-900">Mobile phone <Req /><input className={fieldClass + bad("phone")} type="tel" inputMode="tel" autoComplete="tel" aria-required="true" aria-invalid={shown("phone") || undefined} value={form.phone} onChange={set("phone")} /></label><FieldError show={shown("phone")} msg={errs.phone} /></div>
+            <div data-field="email"><label className="mt-4 block text-sm font-semibold text-navy-900">Email <Req /><input className={fieldClass + bad("email")} type="email" autoComplete="email" aria-required="true" aria-invalid={shown("email") || undefined} value={form.email} onChange={set("email")} /></label><FieldError show={shown("email")} msg={errs.email} /></div>
             <label className="mt-4 block text-sm font-semibold text-navy-900">Dog&apos;s name (optional)<input className={fieldClass} value={form.dog_name} onChange={set("dog_name")} /></label>
             <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-2">
               <label className="self-end text-sm font-semibold text-navy-900">Dog&apos;s age (optional)</label>
@@ -127,9 +170,9 @@ export default function BookingFlow({ services, initialService = null }: { servi
             </div>
             <label className="mt-4 block text-sm font-semibold text-navy-900">Health issues or food allergies (optional)<textarea className={fieldClass} rows={2} value={form.health_notes} onChange={set("health_notes")} /></label>
             {isCgcTest ? (
-              <fieldset className="mt-4">
-                <legend className="text-sm font-semibold text-navy-900">CGC evaluations are best done in public. Which place do you prefer?</legend>
-                <div className="mt-2 grid gap-2">
+              <fieldset className="mt-4" data-field="place">
+                <legend className="text-sm font-semibold text-navy-900">CGC evaluations are best done in public. Which place do you prefer? <Req /></legend>
+                <div className={"mt-2 grid gap-2 rounded-2xl" + (shown("place") ? " ring-2 ring-red-600 ring-offset-4 ring-offset-cream-50" : "")} aria-invalid={shown("place") || undefined}>
                   {[...CGC_PLACES, "other"].map((p) => (
                     <label key={p} className={"flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border bg-white px-4 py-3 text-sm text-navy-900 " + (place === p ? "border-gold-500 bg-gold-400/10" : "border-navy-900/12")}>
                       <input type="radio" name="cgcPlace" value={p} checked={place === p} onChange={() => choosePlace(p)} className="size-5 accent-[var(--color-gold-500)]" />
@@ -137,15 +180,16 @@ export default function BookingFlow({ services, initialService = null }: { servi
                     </label>
                   ))}
                 </div>
+                <FieldError show={shown("place")} msg={errs.place} />
                 {place && place !== "other" && (
                   <label className="mt-3 block text-sm font-semibold text-navy-900">Which location? (optional)<input className={fieldClass} placeholder="e.g. Route 3" value={placeDetail} onChange={(e) => choosePlace(place, e.target.value)} /></label>
                 )}
                 {place === "other" && (
-                  <label className="mt-3 block text-sm font-semibold text-navy-900">Which dog-friendly place?<input className={fieldClass} placeholder="e.g. Old Town dog park" value={otherPlace} onChange={(e) => choosePlace("other", placeDetail, e.target.value)} /></label>
+                  <div data-field="other"><label className="mt-3 block text-sm font-semibold text-navy-900">Which dog-friendly place? <Req /><input className={fieldClass + bad("other")} aria-required="true" aria-invalid={shown("other") || undefined} placeholder="e.g. Old Town dog park" value={otherPlace} onChange={(e) => choosePlace("other", placeDetail, e.target.value)} /></label><FieldError show={shown("other")} msg={errs.other} /></div>
                 )}
               </fieldset>
             ) : (
-              <label className="mt-4 block text-sm font-semibold text-navy-900">Address or meeting spot<input className={fieldClass} autoComplete="street-address" placeholder="Your home address, or a park or store" value={form.address} onChange={set("address")} /></label>
+              <div data-field="address"><label className="mt-4 block text-sm font-semibold text-navy-900">Address or meeting spot <Req /><input className={fieldClass + bad("address")} autoComplete="street-address" aria-required="true" aria-invalid={shown("address") || undefined} placeholder="Your home address, or a park or store" value={form.address} onChange={set("address")} /></label><FieldError show={shown("address")} msg={errs.address} /></div>
             )}
             <label className="mt-4 block text-sm font-semibold text-navy-900">Notes for Aaron (optional)<textarea className={fieldClass} rows={3} placeholder="What you'd like help with, gate codes…" value={form.notes} onChange={set("notes")} /></label>
           </div>
@@ -167,13 +211,27 @@ export default function BookingFlow({ services, initialService = null }: { servi
         )}
       </div>
       {step > 0 && (
-        <div className="flex gap-3 border-t border-navy-900/10 bg-white p-4">
+        <div className="border-t border-navy-900/10 bg-white p-4">
+          {hasErrors && step < 3 && <p role="alert" className="mb-3 text-center text-sm font-semibold text-red-600">Please fill in the highlighted fields.</p>}
+          <div className="flex gap-3">
           <button type="button" onClick={() => { setError(""); setStep(step - 1); }} className={ghostBtn}>Back</button>
           {step < 3
-            ? <button type="button" className={goldBtn + " flex-1"} disabled={(step === 1 && !slot) || (step === 2 && !detailsOk)} onClick={() => setStep(step + 1)}>Continue</button>
+            ? <button type="button" className={goldBtn + " flex-1"} onClick={next}>Continue</button>
             : <button type="button" className={goldBtn + " flex-1"} disabled={status === "sending"} onClick={confirm}>{status === "sending" ? "Booking…" : "Confirm Booking"}</button>}
+          </div>
         </div>
       )}
     </Card>
   );
+}
+
+function Req() {
+  return <span className="text-red-600" aria-hidden="true">*</span>;
+}
+function RequiredHint() {
+  return <p className="mt-1 text-xs text-navy-900/60"><span className="text-red-600">*</span> Required</p>;
+}
+function FieldError({ show, msg }: { show: boolean; msg?: string }) {
+  if (!show || !msg) return null;
+  return <p className="mt-1.5 text-sm font-medium text-red-600">{msg}</p>;
 }
