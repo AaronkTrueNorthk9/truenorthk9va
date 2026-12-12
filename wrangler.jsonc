@@ -19,13 +19,13 @@
   "images": {
     "binding": "IMAGES"
   },
-  // Booking database. Replace database_id with the ID printed by:
-  //   npx wrangler d1 create truenorthk9-schedule
+  // Booking database (created Dec 12, 2026 with:
+  //   npx wrangler d1 create truenorthk9-schedule)
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "truenorthk9-schedule",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "5339b45b-872b-4e7a-ac7e-14287899c498",
       "migrations_dir": "migrations"
     }
   ],
