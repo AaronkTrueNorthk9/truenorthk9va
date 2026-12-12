@@ -71,6 +71,9 @@ export function ServiceDetails({ service }: { service: Service }) {
           {service.link.label}
         </a>
       )}
+      {service.publicPlaceNote && (
+        <p className="mt-4 rounded-xl border border-gold-600/40 bg-gold-400/10 px-4 py-3 text-sm leading-relaxed text-navy-900/85">{service.publicPlaceNote}</p>
+      )}
     </div>
   );
 }

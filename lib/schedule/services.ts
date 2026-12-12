@@ -7,6 +7,7 @@ export type SchedService = {
   minutes: number;
   weeks: number; // 1 = single session; 8 or 3 = same weekday/time every week
   note?: string;
+  publicPlace?: boolean; // CGC Test only: held in a public place
 };
 
 export const schedServices: SchedService[] = [
@@ -15,7 +16,7 @@ export const schedServices: SchedService[] = [
   { id: "foundation", group: "Dog Training", name: "Beginner Foundation (8-Week Course)", price: "$600", minutes: 60, weeks: 8, note: "8 weekly 1-hour sessions, same day and time each week." },
   { id: "expanded", group: "Dog Training", name: "Expanded Obedience (8-Week Course)", price: "$600", minutes: 60, weeks: 8, note: "8 weekly 1-hour sessions, same day and time each week." },
   { id: "cgc-prep", group: "Dog Training", name: "CGC Prep & Evaluation (3 Weeks)", price: "$300", minutes: 60, weeks: 3, note: "3 weekly 1-hour sessions preparing for and completing the AKC Canine Good Citizen evaluation." },
-  { id: "cgc-test", group: "Dog Training", name: "CGC Test (Evaluation Only)", price: "$20", minutes: 30, weeks: 1, note: "For a trained dog that needs the test only. We meet at a public place like Home Depot or Tractor Supply." },
+  { id: "cgc-test", group: "Dog Training", name: "CGC Test (Evaluation Only)", price: "$20", minutes: 30, weeks: 1, note: "For a trained dog that needs the test only.", publicPlace: true },
   { id: "visit-30", group: "Dog Sitting", name: "Dog Sitting - 30-Minute Visit", price: "$25", minutes: 30, weeks: 1 },
   { id: "visit-60", group: "Dog Sitting", name: "Dog Sitting - 1-Hour Visit", price: "$45", minutes: 60, weeks: 1 },
 ];
@@ -41,3 +42,7 @@ export function bookHref(siteServiceId: string, category: "training" | "care") {
   const b = siteToBooking[siteServiceId];
   return b ? "/book?service=" + b : "/get-started?service=" + category + "&offering=" + siteServiceId;
 }
+
+// Shown wherever the CGC Test (Evaluation Only) appears. Only that service is held in a public place.
+export const CGC_PUBLIC_PLACE_NOTE = "CGC evaluations are held in a public, dog-friendly place: Home Depot, Tractor Supply or Lowe's, or another dog-friendly spot you choose.";
+export const CGC_PLACES = ["Home Depot", "Tractor Supply", "Lowe's"] as const;

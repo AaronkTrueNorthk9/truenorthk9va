@@ -23,6 +23,7 @@ export type Service = {
   description: string;
   bullets?: string[];
   link?: { label: string; href: string };
+  publicPlaceNote?: string;
 };
 
 export const services: Service[] = [
@@ -88,6 +89,8 @@ export const services: Service[] = [
     price: "$20",
     description:
       "Have a trained dog that needs a Canine Good Citizen evaluation? This is for the test only. We would meet at a public place like Home Depot or Tractor Supply.",
+    publicPlaceNote:
+      "CGC evaluations are held in a public, dog-friendly place: Home Depot, Tractor Supply or Lowe's, or another dog-friendly spot you choose.",
   },
   {
     id: "private-training",
