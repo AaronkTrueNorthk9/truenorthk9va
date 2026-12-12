@@ -22,14 +22,25 @@ export function Card({ subtitle, children }: { subtitle?: string; children: Reac
   );
 }
 
-export function Steps({ labels, step }: { labels: string[]; step: number }) {
+export function Steps({ labels, step, onSelect }: { labels: string[]; step: number; onSelect?: (i: number) => void }) {
   return (
     <ol className="flex border-b border-navy-900/10 bg-white text-center text-[11px] font-semibold" aria-label="Booking steps">
-      {labels.map((label, i) => (
-        <li key={label} className={"flex-1 border-b-[3px] px-1 py-3 " + (i === step ? "border-gold-500 text-navy-900" : i < step ? "border-gold-500/40 text-navy-900/60" : "border-transparent text-navy-900/35")}>
-          <span className="block text-[10px] font-normal">{i + 1}</span>{label}
-        </li>
-      ))}
+      {labels.map((label, i) => {
+        const tone = i === step ? "border-gold-500 text-navy-900" : i < step ? "border-gold-500/40 text-navy-900/60" : "border-transparent text-navy-900/35";
+        const inner = (<><span className="block text-[10px] font-normal">{i + 1}</span>{label}</>);
+        return (
+          <li key={label} className={"flex-1 border-b-[3px] " + tone} aria-current={i === step ? "step" : undefined}>
+            {onSelect ? (
+              <button type="button" onClick={() => onSelect(i)} aria-label={"Step " + (i + 1) + ": " + label}
+                className="block min-h-12 w-full cursor-pointer px-1 py-3 transition-colors hover:bg-gold-400/15 hover:text-navy-900 active:bg-gold-400/30 focus-visible:bg-gold-400/15 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold-600">
+                {inner}
+              </button>
+            ) : (
+              <span className="block px-1 py-3">{inner}</span>
+            )}
+          </li>
+        );
+      })}
     </ol>
   );
 }

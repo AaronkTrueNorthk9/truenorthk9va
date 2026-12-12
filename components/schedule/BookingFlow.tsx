@@ -1,7 +1,7 @@
 "use client";
 // Client booking flow: service -> open times -> details -> confirmed. Times come from /api/schedule/availability,
 // which already removes Aaron's blocked time, existing bookings (+ travel buffer), short notice and far-future dates.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CGC_PUBLIC_PLACE_NOTE, CGC_PLACES } from "@/lib/schedule/services";
 import { Card, Steps, fieldClass, goldBtn, ghostBtn, fmtDate, fmtTime, addDays, durationLabel } from "./ui";
 import SlotPicker, { type Day } from "./SlotPicker";
@@ -41,23 +41,26 @@ export default function BookingFlow({ services, initialService = null }: { servi
   async function pick(s: Service) {
     // Switching between the CGC Test (public-place choice) and another service clears the location.
     if (!!s.publicPlace !== !!service?.publicPlace) { setForm((f) => ({ ...f, address: "" })); setPlace(""); setPlaceDetail(""); setOtherPlace(""); }
-    setService(s); setSlot(null); setStep(1); setError(""); await loadTimes(s);
+    setService(s); setSlot(null); goStep(1); await loadTimes(s);
   }
 
   async function confirm() {
-    if (!service || !slot) return;
+    if (!service || !slot) { goStep(service ? 1 : 0, true); return; }
+    if (detailsMissing()) { goStep(2, true); return; }
     setStatus("sending"); setError("");
     const r = await fetch("/api/schedule/book", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, service_id: service.id, date: slot.date, start_min: slot.start }) });
     const data = await r.json().catch(() => ({}));
     if (r.ok) { setStatus("done"); return; }
     setStatus("idle");
     setError(data.error ?? "Something went wrong. Please try again.");
-    if (r.status === 409) { setSlot(null); setStep(1); await loadTimes(service); }
+    if (r.status === 409) { setSlot(null); goStep(1); await loadTimes(service); }
   }
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
   // Required-field hints: Continue stays tappable; tapping it with something missing highlights the fields instead of moving on.
   const [tried, setTried] = useState(false);
-  useEffect(() => { setTried(false); }, [step, service?.id]); // eslint-disable-line react-hooks/set-state-in-effect -- reset hints when the step or service changes
+  // After moving to another step: "top" scrolls to the top of the booking form, "error" scrolls to the first missing field.
+  const scrollAfter = useRef<null | "top" | "error">(null);
+  const [navCount, setNavCount] = useState(0);
   const errs: Record<string, string> = {};
   if (step === 1 && !slot) errs.slot = "Please pick a time";
   if (step === 2) {
@@ -83,6 +86,56 @@ export default function BookingFlow({ services, initialService = null }: { servi
     const target = (box.matches("input, textarea, select, button") ? box : box.querySelector<HTMLElement>("input, textarea, select, button"));
     target?.focus({ preventScroll: true });
   }
+  function scrollFormTop() {
+    const el = document.getElementById("booking");
+    if (!el) return;
+    const header = document.querySelector("header");
+    const offset = (header ? header.getBoundingClientRect().height : 0) + 12;
+    const top = el.getBoundingClientRect().top + window.scrollY - offset;
+    window.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }
+  // Move to a step; optionally show that step's missing-field highlights.
+  function goStep(target: number, showErrors = false) {
+    scrollAfter.current = showErrors ? "error" : "top";
+    setError("");
+    setTried(showErrors);
+    setStep(target);
+    setNavCount((n) => n + 1);
+  }
+  useEffect(() => {
+    const mode = scrollAfter.current;
+    if (!mode) return;
+    scrollAfter.current = null;
+    // Wait for the new step to render.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (mode === "top") { scrollFormTop(); return; }
+      const first = document.querySelector<HTMLElement>("#booking [aria-invalid=true]")?.closest<HTMLElement>("[data-field]")?.getAttribute("data-field");
+      if (first) goToField(first);
+      else scrollFormTop();
+    }));
+  }, [navCount]);
+  // Details problems regardless of which step is showing (used when jumping with the step bar).
+  function detailsMissing(): boolean {
+    const digits = form.phone.replace(/\D/g, "").length;
+    if (!form.client_name.trim() || !form.phone.trim() || digits < 10 || digits > 15) return true;
+    if (!form.email.trim() || !/^\S+@\S+\.\S+$/.test(form.email.trim())) return true;
+    if (isCgcTest) return !place || (place === "other" && !otherPlace.trim());
+    return !form.address.trim();
+  }
+  // First step that still needs something: 0 service, 1 time, 2 details, 3 = everything done.
+  function firstIncomplete(): number {
+    if (!service) return 0;
+    if (!slot) return 1;
+    if (detailsMissing()) return 2;
+    return 3;
+  }
+  function jumpTo(target: number) {
+    if (target === step) { scrollFormTop(); return; }
+    if (target < step) { goStep(target); return; } // going back is always allowed and keeps entered data
+    const limit = firstIncomplete();
+    if (target <= limit) { goStep(target); return; }
+    goStep(limit, true); // can't go further yet: land on the first incomplete step and highlight what's missing
+  }
   function next() {
     if (missing.length) {
       setTried(true);
@@ -90,9 +143,9 @@ export default function BookingFlow({ services, initialService = null }: { servi
       requestAnimationFrame(() => goToField(first));
       return;
     }
-    setTried(false);
-    setStep(step + 1);
+    goStep(step + 1);
   }
+  function back() { goStep(step - 1); }
   const bad = (k: string) => (shown(k) ? " !border-red-600 ring-2 ring-red-500/30" : "");
 
   if (status === "done" && service && slot) {
@@ -113,7 +166,7 @@ export default function BookingFlow({ services, initialService = null }: { servi
 
   return (
     <Card>
-      <Steps labels={["Service", "Time", "Your details", "Confirm"]} step={step} />
+      <Steps labels={["Service", "Time", "Your details", "Confirm"]} step={step} onSelect={jumpTo} />
       <div className="p-5">
         {error && <p className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
         {step === 0 && (
@@ -141,7 +194,7 @@ export default function BookingFlow({ services, initialService = null }: { servi
         )}
         {step === 1 && service && (
           <div>
-            <div className="flex items-center justify-between gap-3 rounded-xl bg-gold-400/15 px-4 py-3 text-sm text-navy-900"><span><span className="font-semibold">{service.name}</span> · {durationLabel(service.minutes)}{service.weeks > 1 ? " × " + service.weeks + " weeks" : ""} · {service.price}</span><button type="button" onClick={() => { setError(""); setSlot(null); setStep(0); }} className="min-h-10 shrink-0 rounded-full border border-navy-900/20 bg-white px-4 text-xs font-semibold text-navy-900">Change service</button></div>
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-gold-400/15 px-4 py-3 text-sm text-navy-900"><span><span className="font-semibold">{service.name}</span> · {durationLabel(service.minutes)}{service.weeks > 1 ? " × " + service.weeks + " weeks" : ""} · {service.price}</span><button type="button" onClick={() => { setSlot(null); goStep(0); }} className="min-h-10 shrink-0 rounded-full border border-navy-900/20 bg-white px-4 text-xs font-semibold text-navy-900">Change service</button></div>
             <h3 className="mt-5 text-xl font-semibold text-navy-900">Pick a time <Req /></h3>
             <RequiredHint />
             <p className="mt-1 text-sm text-navy-900/60">{service.weeks > 1 ? "Only times open every week for all " + service.weeks + " weeks are shown." : "Only times Aaron is actually free are shown."}</p>
@@ -214,7 +267,7 @@ export default function BookingFlow({ services, initialService = null }: { servi
         <div className="border-t border-navy-900/10 bg-white p-4">
           {hasErrors && step < 3 && <p role="alert" className="mb-3 text-center text-sm font-semibold text-red-600">Please fill in the highlighted fields.</p>}
           <div className="flex gap-3">
-          <button type="button" onClick={() => { setError(""); setStep(step - 1); }} className={ghostBtn}>Back</button>
+          <button type="button" onClick={back} className={ghostBtn}>Back</button>
           {step < 3
             ? <button type="button" className={goldBtn + " flex-1"} onClick={next}>Continue</button>
             : <button type="button" className={goldBtn + " flex-1"} disabled={status === "sending"} onClick={confirm}>{status === "sending" ? "Booking…" : "Confirm Booking"}</button>}
