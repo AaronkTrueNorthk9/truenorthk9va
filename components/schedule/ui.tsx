@@ -11,7 +11,7 @@ export function Card({ subtitle, children }: { subtitle?: string; children: Reac
   return (
     <div className="overflow-hidden rounded-3xl border border-navy-900/10 bg-cream-50 shadow-[0_24px_70px_rgba(10,14,26,0.08)]">
       <div className="flex items-center gap-3 bg-navy-900 px-5 py-4">
-        <Image src="/truenorthk9logoflattenednotext.svg" alt="" width={44} height={44} className="size-11 rounded-full bg-cream-50 p-1" />
+        <Image src="/truenorthk9logoflattenednotext.svg" alt="" width={44} height={44} className="size-11 rounded-full" />
         <div>
           <p className="text-base font-semibold text-cream-50">True North K9</p>
           <p className="text-xs text-cream-50/70">{subtitle ?? "Fredericksburg, VA · We come to you"}</p>
