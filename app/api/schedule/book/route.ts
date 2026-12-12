@@ -10,7 +10,7 @@ export async function POST(req: Request) {
   const input = {
     service_id: str("service_id"), date: str("date"), start_min: Number(b.start_min),
     client_name: str("client_name", 100), phone: str("phone", 40), email: str("email", 200),
-    dog_name: str("dog_name", 100), address: str("address"), notes: str("notes", 1500),
+    dog_name: str("dog_name", 100), dog_age: str("dog_age", 60), breed: str("breed", 100), health_notes: str("health_notes", 1000), address: str("address"), notes: str("notes", 1500),
   };
   if (!isDate(input.date) || !Number.isInteger(input.start_min) || !input.client_name || !input.phone || !/^\S+@\S+\.\S+$/.test(input.email)) {
     return NextResponse.json({ error: "Please fill in your name, phone and a valid email." }, { status: 400 });

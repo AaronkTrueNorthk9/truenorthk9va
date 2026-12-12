@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { fieldClass, goldBtn, ghostBtn, fmtDate, fmtTime, addDays, durationLabel } from "./ui";
 
 type Service = { id: string; name: string; price: string; minutes: number; weeks: number };
-type Booking = { id: number; series_id: string; series_index: number; series_count: number; service_id: string; date: string; start_min: number; end_min: number; client_name: string; phone: string; email: string | null; dog_name: string | null; address: string | null; notes: string | null; source: string; is_sample: number };
+type Booking = { id: number; series_id: string; series_index: number; series_count: number; service_id: string; date: string; start_min: number; end_min: number; client_name: string; phone: string; email: string | null; dog_name: string | null; dog_age: string | null; breed: string | null; health_notes: string | null; address: string | null; notes: string | null; source: string; is_sample: number };
 type Block = { id: number; date: string; all_day: number; start_min: number; end_min: number; note: string | null; is_sample: number };
 type Hours = { weekday: number; enabled: number; start_min: number; end_min: number };
 type Data = { today: string; bookings: Booking[]; blocks: Block[]; hours: Hours[]; settings: Record<string, number>; icsUrl: string | null };
@@ -212,6 +212,9 @@ function Detail({ b, svc, close, act }: { b: Booking; svc?: Service; close: () =
           {row("When", fmtDate(b.date, { weekday: "short", month: "short", day: "numeric" }) + ", " + fmtTime(b.start_min) + "–" + fmtTime(b.end_min))}
           {b.series_count > 1 && row("Course", "Week " + b.series_index + " of " + b.series_count)}
           {row("Dog", b.dog_name || "-")}
+          {row("Dog's age", b.dog_age || "-")}
+          {row("Breed / mix", b.breed || "-")}
+          {row("Health / allergies", b.health_notes || "-")}
           {row("Where", b.address || "-")}
           {row("Phone", b.phone)}
           {row("Email", b.email ? <a href={"mailto:" + b.email}>{b.email}</a> : "-")}

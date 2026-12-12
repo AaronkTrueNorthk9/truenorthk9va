@@ -27,7 +27,11 @@ export default async function GetStartedPage({ searchParams }: PageProps<"/get-s
             <h1 className="mt-3 font-deco text-3xl font-normal text-navy-900 sm:text-4xl">Get Started</h1>
             <p className="mt-5 max-w-2xl text-lg leading-relaxed text-navy-900/75">Tell Aaron what you and your dog need. Aaron will review your request, confirm availability, and recommend the right next step.</p>
           </div>
-          <div className="mt-10 max-w-4xl rounded-3xl border border-navy-900/10 bg-cream-50 p-6 shadow-[0_24px_70px_rgba(10,14,26,0.06)] sm:p-10">
+          <div id="book-instead" className="mt-8 flex max-w-4xl flex-col gap-4 rounded-2xl border border-gold-600/40 bg-cream-50 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-base text-navy-900"><span className="font-semibold">Already know what you want?</span> Skip the form and pick an open time.</p>
+            <Link href="/book" className="inline-flex min-h-12 shrink-0 items-center justify-center rounded-full border-2 border-gold-500 px-7 py-3 text-base font-medium text-navy-900 no-underline hover:bg-gold-500/10 hover:no-underline">Book a Session</Link>
+          </div>
+          <div className="mt-6 max-w-4xl rounded-3xl border border-navy-900/10 bg-cream-50 p-6 shadow-[0_24px_70px_rgba(10,14,26,0.06)] sm:p-10">
             <GetStartedForm key={`${initialService ?? "choose"}:${initialOffering ?? ""}`} initialService={initialService} initialOffering={initialOffering} />
           </div>
         </div>

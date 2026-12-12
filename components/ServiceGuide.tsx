@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { services, consultation, type Service } from "@/lib/content";
+import { bookHref } from "@/lib/schedule/services";
 
 export const groups = [
   { category: "training", title: "Training", description: "Courses and private sessions with Aaron" },
@@ -35,7 +36,7 @@ export function Price({ service, compact = false }: { service: Service; compact?
 export function BookNow({ service }: { service: Service }) {
   return (
     <Link
-      href={{ pathname: "/get-started", query: { service: service.category, offering: service.id } }}
+      href={bookHref(service.id, service.category)}
       aria-label={`Book Now: ${service.name}`}
       className="inline-flex min-h-12 items-center justify-center rounded-full bg-gold-500 px-7 py-3 text-sm font-semibold text-navy-950 no-underline transition-colors hover:bg-gold-400 hover:no-underline"
     >
@@ -118,7 +119,7 @@ export function ServiceGuide() {
                 <p className="text-2xl font-semibold tracking-tight text-navy-900 tabular-nums sm:text-3xl">{consultation.price}*</p>
                 <p className="mt-2 text-sm text-navy-900/65">1 hour</p>
               </div>
-              <Link href="/book-consultation" aria-describedby="consultation-credit" className="inline-flex min-h-12 items-center justify-center rounded-full bg-gold-500 px-4 py-3 text-sm font-semibold text-navy-950 no-underline transition-colors hover:bg-gold-400 hover:no-underline">
+              <Link href="/book?service=consult" aria-describedby="consultation-credit" className="inline-flex min-h-12 items-center justify-center rounded-full bg-gold-500 px-4 py-3 text-sm font-semibold text-navy-950 no-underline transition-colors hover:bg-gold-400 hover:no-underline">
                 Book a Consult
               </Link>
             </div>

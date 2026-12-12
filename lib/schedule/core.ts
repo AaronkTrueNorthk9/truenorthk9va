@@ -10,7 +10,7 @@ export type Block = { id: number; date: string; all_day: number; start_min: numb
 export type Booking = {
   id: number; series_id: string; series_index: number; series_count: number; service_id: string; date: string;
   start_min: number; end_min: number; status: string; client_name: string; phone: string; email: string | null;
-  dog_name: string | null; address: string | null; notes: string | null; token: string; source: string;
+  dog_name: string | null; dog_age?: string | null; breed?: string | null; health_notes?: string | null; address: string | null; notes: string | null; token: string; source: string;
   reminder_sent: number; is_sample: number;
 };
 
@@ -81,7 +81,7 @@ export async function availability(db: Db, service: SchedService, ex: Exclude = 
   return days;
 }
 
-export type ClientInfo = { client_name: string; phone: string; email?: string; dog_name?: string; address?: string; notes?: string };
+export type ClientInfo = { client_name: string; phone: string; email?: string; dog_name?: string; dog_age?: string; breed?: string; health_notes?: string; address?: string; notes?: string };
 
 export async function createBooking(db: Db, input: ClientInfo & { service_id: string; date: string; start_min: number }, opts: { manual?: boolean; override?: boolean } = {}) {
   const service = serviceById(input.service_id);
@@ -99,8 +99,8 @@ export async function createBooking(db: Db, input: ClientInfo & { service_id: st
   const seriesId = crypto.randomUUID();
   const token = crypto.randomUUID().replace(/-/g, "");
   const stmts: Stmt[] = dates.map((dt, i) => ({
-    sql: "INSERT INTO bookings (series_id, series_index, series_count, service_id, date, start_min, end_min, client_name, phone, email, dog_name, address, notes, token, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    params: [seriesId, i + 1, dates.length, service.id, dt, input.start_min, end, input.client_name, input.phone, input.email || null, input.dog_name || null, input.address || null, input.notes || null, token, opts.manual ? "manual" : "online"],
+    sql: "INSERT INTO bookings (series_id, series_index, series_count, service_id, date, start_min, end_min, client_name, phone, email, dog_name, dog_age, breed, health_notes, address, notes, token, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    params: [seriesId, i + 1, dates.length, service.id, dt, input.start_min, end, input.client_name, input.phone, input.email || null, input.dog_name || null, input.dog_age || null, input.breed || null, input.health_notes || null, input.address || null, input.notes || null, token, opts.manual ? "manual" : "online"],
   }));
   try {
     await db.batch(stmts);
@@ -190,7 +190,7 @@ export async function notify(db: Db, kind: "booked" | "cancelled" | "moved", row
   }
   await mail(db, "aaron-" + kind, aaron, "Booking " + verb + ": " + service.name + " - " + b.client_name, [
     "Booking " + verb + ".", "", "Service: " + service.name + " (" + service.price + ")", "When: " + when, "",
-    "Client: " + b.client_name, "Phone: " + b.phone, "Email: " + (b.email || "none"), "Dog: " + (b.dog_name || "-"),
+    "Client: " + b.client_name, "Phone: " + b.phone, "Email: " + (b.email || "none"), "Dog: " + (b.dog_name || "-"), "Dog's age: " + (b.dog_age || "-"), "Breed / mix: " + (b.breed || "-"), "Health issues / food allergies: " + (b.health_notes || "-"),
     "Address/area: " + (b.address || "-"), "Notes: " + (b.notes || "-"), "", "Admin: " + siteUrl + "/admin",
   ].join("\n"));
 }

@@ -14,7 +14,7 @@ const links = [
   { href: "/#services", label: "Services and Pricing" },
   { href: "/about-the-trainer", label: "Meet Your Trainer" },
   { href: "/philosophy", label: "Training Philosophy" },
-  { href: "/book-consultation", label: "Book a Consult" },
+  { href: "/book?service=consult", label: "Book a Consult" },
   { href: "/#services", label: "Get Started" },
 ];
 

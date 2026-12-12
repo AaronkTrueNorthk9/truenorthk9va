@@ -364,14 +364,8 @@ export default function GetStartedForm({
           <button type="submit" disabled={status === "submitting"} className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-gold-500 px-8 py-3 text-base font-medium text-navy-950 transition-colors hover:bg-gold-400 disabled:opacity-60 sm:w-auto">
             {status === "submitting" ? "Sending..." : service === "training" ? (isConsultation ? "Send Consultation Request" : "Send Training Request") : "Send Care Request"}
           </button>
-          <a
-            href="/book"
-            className="inline-flex min-h-12 w-full items-center justify-center rounded-full border-2 border-gold-500 bg-transparent px-8 py-3 text-base font-medium text-navy-900 no-underline transition-colors hover:bg-gold-500/10 hover:no-underline sm:w-auto"
-          >
-            Book a Session
-          </a>
         </div>
-        <p className="mt-3 text-sm text-navy-900/65">Have questions first? Send a request. Ready to pick a time? Book a session.</p>
+        <p className="mt-3 text-sm text-navy-900/65">Aaron will review your request and get back to you.</p>
       </div>
     </form>
   );

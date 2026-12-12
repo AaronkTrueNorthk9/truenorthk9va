@@ -22,3 +22,22 @@ export const schedServices: SchedService[] = [
 
 export const serviceById = (id: string) => schedServices.find((s) => s.id === id);
 export const durationLabel = (m: number) => (m >= 60 ? (m / 60) + " hr" : m + " min");
+
+// Site service ids (lib/content.ts) -> booking service ids. Multi-Day Dog Sitting has no
+// bookable slot, so it keeps the request form.
+export const siteToBooking: Record<string, string> = {
+  consultation: "consult",
+  "private-training": "private",
+  "puppy-foundation": "foundation",
+  "expanded-obedience": "expanded",
+  "canine-good-citizen": "cgc-prep",
+  "cgc-test": "cgc-test",
+  "30-minute-visit": "visit-30",
+  "1-hour-visit": "visit-60",
+};
+
+/** Where a site service's "Book Now" goes: straight to booking with the service picked, or the request form. */
+export function bookHref(siteServiceId: string, category: "training" | "care") {
+  const b = siteToBooking[siteServiceId];
+  return b ? "/book?service=" + b : "/get-started?service=" + category + "&offering=" + siteServiceId;
+}
