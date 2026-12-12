@@ -1,8 +1,5 @@
 // Single source of truth for site copy. Swap placeholders for real info as it's finalized.
 
-// Booksy online booking page (live Booksy profile for True North K9).
-export const BOOKSY_URL = "https://booksy.com/en-us/1922413_true-north-k9_pet-services_134578_fredericksburg";
-
 export const business = {
   name: "True North K9",
   tagline: "Give Your Dog Direction.",

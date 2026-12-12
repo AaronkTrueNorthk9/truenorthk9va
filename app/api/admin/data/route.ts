@@ -1,0 +1,78 @@
+// Admin API: bookings, hours, settings, blocks. Requires the admin cookie.
+import { NextResponse } from "next/server";
+import { getDb } from "@/lib/schedule/db";
+import { cancel, createBooking, getHours, getSettings, move, notify, type Booking } from "@/lib/schedule/core";
+import { isAdmin, icsKey, siteUrl } from "@/lib/schedule/auth";
+import { addDays, isDate, nowLocal } from "@/lib/schedule/time";
+
+export const dynamic = "force-dynamic";
+const deny = () => NextResponse.json({ error: "Please log in." }, { status: 401 });
+
+export async function GET(req: Request) {
+  if (!(await isAdmin())) return deny();
+  const u = new URL(req.url);
+  const today = nowLocal().date;
+  const from = isDate(u.searchParams.get("from")) ? u.searchParams.get("from")! : today;
+  const to = isDate(u.searchParams.get("to")) ? u.searchParams.get("to")! : addDays(from, 60);
+  const db = await getDb();
+  const [bookings, blocks, hours, settings] = await Promise.all([
+    db.all<Booking>("SELECT * FROM bookings WHERE date BETWEEN ? AND ? AND status = 'confirmed' ORDER BY date, start_min", from, to),
+    db.all("SELECT * FROM blocks WHERE date >= ? ORDER BY date, start_min", today),
+    getHours(db), getSettings(db),
+  ]);
+  return NextResponse.json({ today, bookings, blocks, hours, settings, icsUrl: icsKey() ? siteUrl(req) + "/api/admin/calendar?key=" + icsKey() : null });
+}
+
+export async function POST(req: Request) {
+  if (!(await isAdmin())) return deny();
+  const b = await req.json().catch(() => ({}));
+  const db = await getDb();
+  switch (b.action) {
+    case "add-booking": {
+      const res = await createBooking(db, b.booking, { manual: true, override: !!b.override });
+      if ("error" in res) return NextResponse.json({ error: res.error }, { status: 409 });
+      if (b.notifyClient) await notify(db, "booked", res.bookings, siteUrl(req)).catch(() => {});
+      return NextResponse.json({ ok: true });
+    }
+    case "cancel-booking": {
+      const row = await db.first<Booking>("SELECT * FROM bookings WHERE id = ?", b.id);
+      if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
+      await cancel(db, { id: row.id });
+      if (b.notifyClient) await notify(db, "cancelled", [row], siteUrl(req)).catch(() => {});
+      return NextResponse.json({ ok: true });
+    }
+    case "move-booking": {
+      if (!isDate(b.date) || !Number.isInteger(b.start_min)) return NextResponse.json({ error: "Pick a date and time." }, { status: 400 });
+      const res = await move(db, { id: b.id }, b.date, b.start_min, { manual: true, override: !!b.override });
+      if ("error" in res) return NextResponse.json({ error: res.error }, { status: 409 });
+      const row = await db.first<Booking>("SELECT * FROM bookings WHERE id = ?", b.id);
+      if (b.notifyClient && row) await notify(db, "moved", [row], siteUrl(req)).catch(() => {});
+      return NextResponse.json({ ok: true });
+    }
+    case "save-hours": {
+      for (const h of b.hours as { weekday: number; enabled: boolean; start_min: number; end_min: number }[]) {
+        if (h.end_min <= h.start_min) return NextResponse.json({ error: "End time must be after start time." }, { status: 400 });
+        await db.run("UPDATE weekly_hours SET enabled = ?, start_min = ?, end_min = ? WHERE weekday = ?", h.enabled ? 1 : 0, h.start_min, h.end_min, h.weekday);
+      }
+      for (const k of ["buffer_min", "min_notice_hours", "max_days_ahead"]) {
+        const v = Number(b.settings?.[k]);
+        if (Number.isFinite(v) && v >= 0) await db.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", k, String(v));
+      }
+      return NextResponse.json({ ok: true });
+    }
+    case "add-block": {
+      if (!isDate(b.date)) return NextResponse.json({ error: "Pick a date." }, { status: 400 });
+      const allDay = !!b.all_day;
+      if (!allDay && !(b.end_min > b.start_min)) return NextResponse.json({ error: "End must be after start." }, { status: 400 });
+      const days = Math.max(1, Math.min(60, Number(b.days) || 1));
+      for (let i = 0; i < days; i++) {
+        await db.run("INSERT INTO blocks (date, all_day, start_min, end_min, note) VALUES (?,?,?,?,?)", addDays(b.date, i), allDay ? 1 : 0, allDay ? 0 : b.start_min, allDay ? 1440 : b.end_min, String(b.note ?? "").slice(0, 200) || null);
+      }
+      return NextResponse.json({ ok: true });
+    }
+    case "delete-block":
+      await db.run("DELETE FROM blocks WHERE id = ?", b.id);
+      return NextResponse.json({ ok: true });
+  }
+  return NextResponse.json({ error: "Unknown action." }, { status: 400 });
+}

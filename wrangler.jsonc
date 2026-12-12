@@ -1,7 +1,8 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "truenorthk9va",
-  "main": ".open-next/worker.js",
+  // Custom entry: OpenNext's fetch handler + hourly scheduled() handler for reminder emails.
+  "main": "custom-worker.ts",
   "compatibility_date": "2026-11-27",
   "compatibility_flags": ["nodejs_compat"],
   "keep_vars": true,
@@ -17,6 +18,24 @@
   ],
   "images": {
     "binding": "IMAGES"
+  },
+  // Booking database. Replace database_id with the ID printed by:
+  //   npx wrangler d1 create truenorthk9-schedule
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "truenorthk9-schedule",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Reminder emails: runs every hour, on the hour.
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
+  "vars": {
+    "SITE_URL": "https://truenorthk9va.com",
+    "ADMIN_EMAIL": "aaron@truenorthk9va.com"
   },
   "observability": {
     "enabled": true

@@ -2,7 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import Link from "next/link";
-import { services, consultation, BOOKSY_URL } from "@/lib/content";
+import { services, consultation } from "@/lib/content";
 
 type Service = "training" | "care";
 type Status = "idle" | "submitting" | "success" | "error";
@@ -365,15 +365,13 @@ export default function GetStartedForm({
             {status === "submitting" ? "Sending..." : service === "training" ? (isConsultation ? "Send Consultation Request" : "Send Training Request") : "Send Care Request"}
           </button>
           <a
-            href={BOOKSY_URL}
-            target="_blank"
-            rel="noopener noreferrer"
+            href="/book"
             className="inline-flex min-h-12 w-full items-center justify-center rounded-full border-2 border-gold-500 bg-transparent px-8 py-3 text-base font-medium text-navy-900 no-underline transition-colors hover:bg-gold-500/10 hover:no-underline sm:w-auto"
           >
-            Book Online Now
+            Book a Session
           </a>
         </div>
-        <p className="mt-3 text-sm text-navy-900/65">Have questions first? Send a request. Ready to pick a time? Book online.</p>
+        <p className="mt-3 text-sm text-navy-900/65">Have questions first? Send a request. Ready to pick a time? Book a session.</p>
       </div>
     </form>
   );

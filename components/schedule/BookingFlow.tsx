@@ -1,0 +1,128 @@
+"use client";
+// Client booking flow: service -> open times -> details -> confirmed. Times come from /api/schedule/availability,
+// which already removes Aaron's blocked time, existing bookings (+ travel buffer), short notice and far-future dates.
+import { useState } from "react";
+import { Card, Steps, fieldClass, goldBtn, ghostBtn, fmtDate, fmtTime, addDays, durationLabel } from "./ui";
+import SlotPicker, { type Day } from "./SlotPicker";
+
+type Service = { id: string; group: string; name: string; price: string; minutes: number; weeks: number; note?: string };
+
+export default function BookingFlow({ services }: { services: Service[] }) {
+  const [step, setStep] = useState(0);
+  const [service, setService] = useState<Service | null>(null);
+  const [days, setDays] = useState<Day[] | null>(null);
+  const [slot, setSlot] = useState<{ date: string; start: number } | null>(null);
+  const [form, setForm] = useState({ client_name: "", phone: "", email: "", dog_name: "", address: "", notes: "" });
+  const [status, setStatus] = useState<"idle" | "sending" | "done">("idle");
+  const [error, setError] = useState("");
+
+  async function loadTimes(s: Service) {
+    setDays(null);
+    const r = await fetch("/api/schedule/availability?service=" + s.id, { cache: "no-store" });
+    setDays((await r.json()).days ?? []);
+  }
+  async function pick(s: Service) { setService(s); setSlot(null); setStep(1); setError(""); await loadTimes(s); }
+
+  async function confirm() {
+    if (!service || !slot) return;
+    setStatus("sending"); setError("");
+    const r = await fetch("/api/schedule/book", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, service_id: service.id, date: slot.date, start_min: slot.start }) });
+    const data = await r.json().catch(() => ({}));
+    if (r.ok) { setStatus("done"); return; }
+    setStatus("idle");
+    setError(data.error ?? "Something went wrong. Please try again.");
+    if (r.status === 409) { setSlot(null); setStep(1); await loadTimes(service); }
+  }
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
+  const detailsOk = form.client_name.trim() && form.phone.trim() && /^\S+@\S+\.\S+$/.test(form.email) && form.address.trim();
+
+  if (status === "done" && service && slot) {
+    return (
+      <Card>
+        <div role="status" className="p-6 text-center">
+          <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-gold-400/25 text-2xl text-gold-600" aria-hidden="true">✓</span>
+          <h3 className="mt-5 text-2xl font-semibold text-navy-900">You&apos;re booked!</h3>
+          <p className="mt-3 text-base font-semibold text-navy-900">{service.name}</p>
+          <p className="mt-1 text-sm text-navy-900/75">{service.weeks > 1 ? "Every " + fmtDate(slot.date, { weekday: "long" }) + " at " + fmtTime(slot.start) + " for " + service.weeks + " weeks, starting " + fmtDate(slot.date, { month: "long", day: "numeric" }) : fmtDate(slot.date) + " at " + fmtTime(slot.start)}</p>
+          <p className="mt-1 text-sm text-navy-900/75">{form.address}</p>
+          <p className="mt-4 text-sm leading-relaxed text-navy-900/70">A confirmation is on its way to {form.email}, with a link to cancel or reschedule. You&apos;ll also get a reminder the day before.</p>
+          <p className="mt-3 text-sm text-navy-900/70">No payment online. You&apos;ll pay Aaron ({service.price}) in person.</p>
+        </div>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <Steps labels={["Service", "Time", "Your details", "Confirm"]} step={step} />
+      <div className="p-5">
+        {error && <p className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
+        {step === 0 && (
+          <div>
+            <h3 className="text-xl font-semibold text-navy-900">Choose a service</h3>
+            {["Dog Training", "Dog Sitting"].map((g) => (
+              <div key={g} className="mt-5">
+                <p className="text-xs font-semibold uppercase tracking-widest text-gold-600">{g}</p>
+                <div className="mt-3 space-y-3">
+                  {services.filter((s) => s.group === g).map((s) => (
+                    <button key={s.id} type="button" onClick={() => pick(s)} className="flex min-h-14 w-full items-start justify-between gap-4 rounded-2xl border border-navy-900/12 bg-white p-4 text-left hover:border-gold-500">
+                      <span>
+                        <span className="block text-[15px] font-semibold leading-snug text-navy-900">{s.name}</span>
+                        <span className="mt-1 block text-xs text-navy-900/60">{s.weeks > 1 ? s.weeks + " weekly sessions · " + durationLabel(s.minutes) + " each" : durationLabel(s.minutes)}</span>
+                        {s.note && <span className="mt-2 block text-xs leading-relaxed text-navy-900/60">{s.note}</span>}
+                      </span>
+                      <span className="shrink-0 text-base font-semibold text-navy-900">{s.price}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {step === 1 && service && (
+          <div>
+            <div className="rounded-xl bg-gold-400/15 px-4 py-3 text-sm text-navy-900"><span className="font-semibold">{service.name}</span> · {durationLabel(service.minutes)}{service.weeks > 1 ? " × " + service.weeks + " weeks" : ""} · {service.price}</div>
+            <h3 className="mt-5 text-xl font-semibold text-navy-900">Pick a time</h3>
+            <p className="mt-1 text-sm text-navy-900/60">{service.weeks > 1 ? "Only times open every week for all " + service.weeks + " weeks are shown." : "Only times Aaron is actually free are shown."}</p>
+            {days === null ? <p className="mt-6 text-sm text-navy-900/60">Loading open times…</p> : <SlotPicker days={days} weeks={service.weeks} value={slot} onChange={setSlot} />}
+          </div>
+        )}
+        {step === 2 && service && slot && (
+          <div>
+            <h3 className="text-xl font-semibold text-navy-900">Your details</h3>
+            <p className="mt-1 text-sm text-navy-900/65">{service.name} · {fmtDate(slot.date, { weekday: "short", month: "short", day: "numeric" })} · {fmtTime(slot.start)}</p>
+            <label className="mt-4 block text-sm font-semibold text-navy-900">Full name<input className={fieldClass} autoComplete="name" value={form.client_name} onChange={set("client_name")} /></label>
+            <label className="mt-4 block text-sm font-semibold text-navy-900">Mobile phone<input className={fieldClass} type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={set("phone")} /></label>
+            <label className="mt-4 block text-sm font-semibold text-navy-900">Email<input className={fieldClass} type="email" autoComplete="email" value={form.email} onChange={set("email")} /></label>
+            <label className="mt-4 block text-sm font-semibold text-navy-900">Dog&apos;s name<input className={fieldClass} value={form.dog_name} onChange={set("dog_name")} /></label>
+            <label className="mt-4 block text-sm font-semibold text-navy-900">Address or meeting spot<input className={fieldClass} autoComplete="street-address" placeholder="Your home address, or a park or store" value={form.address} onChange={set("address")} /></label>
+            <label className="mt-4 block text-sm font-semibold text-navy-900">Notes for Aaron (optional)<textarea className={fieldClass} rows={3} placeholder="Breed, age, what you'd like help with, gate codes…" value={form.notes} onChange={set("notes")} /></label>
+          </div>
+        )}
+        {step === 3 && service && slot && (
+          <div>
+            <h3 className="text-xl font-semibold text-navy-900">Review and confirm</h3>
+            <dl className="mt-4 divide-y divide-navy-900/10 rounded-2xl border border-navy-900/10 bg-white text-sm">
+              {[["Service", service.name],
+                ["When", service.weeks > 1 ? fmtDate(slot.date, { weekday: "long" }) + "s at " + fmtTime(slot.start) : fmtDate(slot.date) + " at " + fmtTime(slot.start)],
+                ...(service.weeks > 1 ? [["Dates", Array.from({ length: service.weeks }, (_, i) => fmtDate(addDays(slot.date, 7 * i), { month: "short", day: "numeric" })).join(", ")]] : []),
+                ["Where", form.address], ["Name", form.client_name], ["Phone", form.phone], ["Email", form.email], ["Dog", form.dog_name || "-"], ["Notes", form.notes || "None"]].map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-4 px-4 py-3"><dt className="shrink-0 text-navy-900/55">{k}</dt><dd className="text-right font-semibold text-navy-900">{v}</dd></div>
+              ))}
+              <div className="flex justify-between gap-4 bg-gold-400/10 px-4 py-3"><dt className="font-semibold text-navy-900">Price</dt><dd className="font-semibold text-navy-900">{service.price}</dd></div>
+            </dl>
+            <p className="mt-4 text-sm leading-relaxed text-navy-900/65">No payment is taken online. You&apos;ll pay Aaron in person.</p>
+          </div>
+        )}
+      </div>
+      {step > 0 && (
+        <div className="flex gap-3 border-t border-navy-900/10 bg-white p-4">
+          <button type="button" onClick={() => { setError(""); setStep(step - 1); }} className={ghostBtn}>Back</button>
+          {step < 3
+            ? <button type="button" className={goldBtn + " flex-1"} disabled={(step === 1 && !slot) || (step === 2 && !detailsOk)} onClick={() => setStep(step + 1)}>Continue</button>
+            : <button type="button" className={goldBtn + " flex-1"} disabled={status === "sending"} onClick={confirm}>{status === "sending" ? "Booking…" : "Confirm Booking"}</button>}
+        </div>
+      )}
+    </Card>
+  );
+}

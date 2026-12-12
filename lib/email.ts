@@ -8,33 +8,33 @@ export type ContactSubmission = {
   message: string;
 };
 
-export async function sendContactEmail(submission: ContactSubmission) {
-  const apiKey = process.env.RESEND_API_KEY;
-  const toAddress = process.env.CONTACT_TO_EMAIL ?? business.email;
-  const fromAddress =
-    process.env.RESEND_FROM_EMAIL ?? `${business.name} Website <onboarding@resend.dev>`;
+// EMAIL_DRY_RUN=1 prints emails to the server log instead of sending them (local testing).
+const dryRun = () => process.env.EMAIL_DRY_RUN === "1";
+const fromAddress = () => process.env.RESEND_FROM_EMAIL ?? business.name + " Website <onboarding@resend.dev>";
 
-  if (!apiKey) {
-    throw new Error("Email is not configured yet (missing RESEND_API_KEY).");
+export async function sendEmail(msg: { to: string; subject: string; text: string; replyTo?: string }) {
+  if (dryRun()) {
+    console.log("[EMAIL_DRY_RUN] to:", msg.to, "| subject:", msg.subject + "\n" + msg.text + "\n[/EMAIL_DRY_RUN]");
+    return { dryRun: true };
   }
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) throw new Error("Email is not configured yet (missing RESEND_API_KEY).");
+  const { error } = await new Resend(apiKey).emails.send({ from: fromAddress(), to: msg.to, replyTo: msg.replyTo, subject: msg.subject, text: msg.text });
+  if (error) throw new Error(error.message);
+  return { dryRun: false };
+}
 
-  const resend = new Resend(apiKey);
-
-  const { error } = await resend.emails.send({
-    from: fromAddress,
-    to: toAddress,
+export async function sendContactEmail(submission: ContactSubmission) {
+  await sendEmail({
+    to: process.env.CONTACT_TO_EMAIL ?? business.email,
     replyTo: submission.email,
-    subject: `New inquiry from ${submission.name}`,
+    subject: "New inquiry from " + submission.name,
     text: [
-      `Name: ${submission.name}`,
-      `Email: ${submission.email}`,
-      `Phone: ${submission.phone || "Not provided"}`,
+      "Name: " + submission.name,
+      "Email: " + submission.email,
+      "Phone: " + (submission.phone || "Not provided"),
       "",
       submission.message,
     ].join("\n"),
   });
-
-  if (error) {
-    throw new Error(error.message);
-  }
 }
