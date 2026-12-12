@@ -52,8 +52,11 @@ export default function BookingFlow({ services, initialService = null }: { servi
     const data = await r.json().catch(() => ({}));
     if (r.ok) { setStatus("done"); return; }
     setStatus("idle");
-    setError(data.error ?? "Something went wrong. Please try again.");
-    if (r.status === 409) { setSlot(null); goStep(1); await loadTimes(service); }
+    const msg = data.error ?? "Something went wrong. Please try again.";
+    // Slot taken: go back to Time but keep the message so the client sees why.
+    if (r.status === 409) { setSlot(null); goStep(1, false, msg); await loadTimes(service); return; }
+    setError(msg);
+    setErrorCount((n) => n + 1);
   }
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
   // Required-field hints: Continue stays tappable; tapping it with something missing highlights the fields instead of moving on.
@@ -95,9 +98,9 @@ export default function BookingFlow({ services, initialService = null }: { servi
     window.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
   // Move to a step; optionally show that step's missing-field highlights.
-  function goStep(target: number, showErrors = false) {
+  function goStep(target: number, showErrors = false, keepError = "") {
     scrollAfter.current = showErrors ? "error" : "top";
-    setError("");
+    setError(keepError);
     setTried(showErrors);
     setStep(target);
     setNavCount((n) => n + 1);
@@ -114,6 +117,23 @@ export default function BookingFlow({ services, initialService = null }: { servi
       else scrollFormTop();
     }));
   }, [navCount]);
+  // Success screen: scroll so the top of the booking card sits below the sticky header, and focus the heading.
+  useEffect(() => {
+    if (status !== "done") return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      scrollFormTop();
+      document.getElementById("booked-heading")?.focus({ preventScroll: true });
+    }));
+  }, [status]);
+  // Booking error shown on the Confirm step: scroll to the top so the message is visible.
+  const [errorCount, setErrorCount] = useState(0);
+  useEffect(() => {
+    if (!errorCount) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      scrollFormTop();
+      document.querySelector<HTMLElement>("#booking [role=alert]")?.focus({ preventScroll: true });
+    }));
+  }, [errorCount]);
   // Details problems regardless of which step is showing (used when jumping with the step bar).
   function detailsMissing(): boolean {
     const digits = form.phone.replace(/\D/g, "").length;
@@ -153,7 +173,7 @@ export default function BookingFlow({ services, initialService = null }: { servi
       <Card>
         <div role="status" className="p-6 text-center">
           <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-gold-400/25 text-2xl text-gold-600" aria-hidden="true">✓</span>
-          <h3 className="mt-5 text-2xl font-semibold text-navy-900">You&apos;re booked!</h3>
+          <h3 id="booked-heading" tabIndex={-1} className="mt-5 text-2xl font-semibold text-navy-900 outline-none">You&apos;re booked!</h3>
           <p className="mt-3 text-base font-semibold text-navy-900">{service.name}</p>
           <p className="mt-1 text-sm text-navy-900/75">{service.weeks > 1 ? "Every " + fmtDate(slot.date, { weekday: "long" }) + " at " + fmtTime(slot.start) + " for " + service.weeks + " weeks, starting " + fmtDate(slot.date, { month: "long", day: "numeric" }) : fmtDate(slot.date) + " at " + fmtTime(slot.start)}</p>
           <p className="mt-1 text-sm text-navy-900/75">{form.address}</p>
@@ -168,7 +188,7 @@ export default function BookingFlow({ services, initialService = null }: { servi
     <Card>
       <Steps labels={["Service", "Time", "Your details", "Confirm"]} step={step} onSelect={jumpTo} />
       <div className="p-5">
-        {error && <p className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
+        {error && <p tabIndex={-1} className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 outline-none" role="alert">{error}</p>}
         {step === 0 && (
           <div>
             <h3 className="text-xl font-semibold text-navy-900">Choose a service</h3>
