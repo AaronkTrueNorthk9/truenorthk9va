@@ -17,7 +17,9 @@ export async function GET(req: Request) {
   const db = await getDb();
   const [bookings, blocks, hours, settings] = await Promise.all([
     db.all<Booking>("SELECT * FROM bookings WHERE date BETWEEN ? AND ? AND status = 'confirmed' ORDER BY date, start_min", from, to),
-    db.all("SELECT * FROM blocks WHERE date >= ? ORDER BY date, start_min", today),
+    u.searchParams.get("blocks") === "range"
+      ? db.all("SELECT * FROM blocks WHERE date BETWEEN ? AND ? ORDER BY date, start_min", from, to)
+      : db.all("SELECT * FROM blocks WHERE date >= ? ORDER BY date, start_min", today),
     getHours(db), getSettings(db),
   ]);
   return NextResponse.json({ today, bookings, blocks, hours, settings, icsUrl: icsKey() ? siteUrl(req) + "/api/admin/calendar?key=" + icsKey() : null });

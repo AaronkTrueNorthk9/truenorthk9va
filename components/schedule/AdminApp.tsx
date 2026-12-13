@@ -10,11 +10,23 @@ type Block = { id: number; date: string; all_day: number; start_min: number; end
 type Hours = { weekday: number; enabled: number; start_min: number; end_min: number };
 type Data = { today: string; bookings: Booking[]; blocks: Block[]; hours: Hours[]; settings: Record<string, number>; icsUrl: string | null };
 
-const tabs = ["Day", "Week", "List", "Hours", "Time off", "+ Add"] as const;
+const tabs = ["Day", "Week", "Month", "List", "Hours", "Time off", "+ Add"] as const;
 type Tab = (typeof tabs)[number];
 const timeOpts = Array.from({ length: 33 }, (_, i) => 300 + i * 30); // 5:00 AM .. 9:00 PM
 const wdNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const digits = (p: string) => p.replace(/[^\d+]/g, "");
+const wdOf = (d: string) => new Date(d + "T12:00:00Z").getUTCDay();
+/** The calendar weeks (Sunday to Saturday) covering the month that contains d. */
+function monthGrid(d: string) {
+  const first = d.slice(0, 8) + "01";
+  const start = addDays(first, -wdOf(first));
+  const [y, m] = d.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  const end = addDays(last, 6 - wdOf(last));
+  const out: string[] = [];
+  for (let x = start; x <= end; x = addDays(x, 1)) out.push(x);
+  return out;
+}
 
 function TimeSelect({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
   return <label className="block text-sm font-semibold text-navy-900">{label}<select className={fieldClass} value={value} onChange={(e) => onChange(Number(e.target.value))}>{timeOpts.map((t) => <option key={t} value={t}>{fmtTime(t)}</option>)}</select></label>;
@@ -32,6 +44,7 @@ export default function AdminApp({ services, initialTab = "Day", initialDate, op
   const [day, setDay] = useState<string>(initialDate ?? "");
   const [detail, setDetail] = useState<Booking | null>(null);
   const [msg, setMsg] = useState("");
+  const [mData, setMData] = useState<{ key: string; bookings: Booking[]; blocks: Block[] } | null>(null);
 
   const load = useCallback(async () => {
     const t = new Date().toISOString().slice(0, 10);
@@ -44,6 +57,19 @@ export default function AdminApp({ services, initialTab = "Day", initialDate, op
   }, [openBooking]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data fetch
   useEffect(() => { load(); }, [load]);
+  // Month view loads only the weeks shown for that month (one small request), including past time off.
+  const mKey = tab === "Month" && day ? monthGrid(day)[0] + "|" + monthGrid(day).at(-1) : "";
+  const loadMonth = useCallback(async () => {
+    if (!mKey) return;
+    const [from, to] = mKey.split("|");
+    const r = await fetch("/api/admin/data?blocks=range&from=" + from + "&to=" + to, { cache: "no-store" });
+    if (r.status === 401) { setAuthed(false); return; }
+    if (!r.ok) return;
+    const d: Data = await r.json();
+    setMData({ key: mKey, bookings: d.bookings, blocks: d.blocks });
+  }, [mKey]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- month data fetch
+  useEffect(() => { loadMonth(); }, [loadMonth, data]);
 
   async function api(body: object) {
     const r = await fetch("/api/admin/data", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -172,6 +198,82 @@ export default function AdminApp({ services, initialTab = "Day", initialDate, op
     );
   };
 
+  const monthView = () => {
+    const grid = monthGrid(day);
+    const ready = mData && mData.key === mKey;
+    const bs = ready ? mData.bookings : [];
+    const bl = ready ? mData.blocks : [];
+    const on = (d: string) => bs.filter((b) => b.date === d).sort((a, b) => a.start_min - b.start_min);
+    const blocksOf = (d: string) => bl.filter((b) => b.date === d);
+    const month = day.slice(0, 7);
+    const shift = (n: number) => { const [y, m] = day.split("-").map(Number); const t = new Date(Date.UTC(y, m - 1 + n, 1)); setDay(t.toISOString().slice(0, 10)); };
+    const short = (b: Booking) => (svc(b.service_id)?.name ?? b.service_id).replace("Dog Sitting - ", "").replace(" Visit", "").replace(/ \(.*\)/, "");
+    const first = (b: Booking) => b.client_name.replace(" (Sample)", "").split(" ")[0];
+    const shown = 3;
+    return (
+      <div data-testid="month-view">
+        <div className="flex items-center justify-between">
+          <button className={ghostBtn + " px-4"} onClick={() => shift(-1)} aria-label="Previous month">‹</button>
+          <p className="font-semibold text-navy-900">{fmtDate(day, { month: "long", year: "numeric" })}</p>
+          <button className={ghostBtn + " px-4"} onClick={() => shift(1)} aria-label="Next month">›</button>
+        </div>
+        {month !== data.today.slice(0, 7) && <button className="mt-2 w-full text-center text-xs font-semibold text-gold-600 underline" onClick={() => setDay(data.today)}>Back to this month</button>}
+        <div className="mt-4 overflow-hidden rounded-2xl border border-navy-900/10 bg-white">
+          <div className="grid grid-cols-7 border-b border-navy-900/10 bg-cream-50 text-center text-[11px] font-semibold uppercase tracking-wide text-navy-900/60">
+            {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((w) => <div key={w} className="py-2"><span className="sm:hidden">{w[0]}</span><span className="hidden sm:inline">{w}</span></div>)}
+          </div>
+          <div className={"grid grid-cols-7 " + (ready ? "" : "opacity-60")} aria-busy={!ready}>
+            {grid.map((d) => {
+              const list = on(d), offs = blocksOf(d);
+              const h = hoursOn(d);
+              const closed = !h || !h.enabled;
+              const allDayOff = offs.some((b) => b.all_day);
+              const inMonth = d.slice(0, 7) === month;
+              const isToday = d === data.today;
+              const parts: string[] = [fmtDate(d)];
+              if (list.length) parts.push(list.length + (list.length === 1 ? " booking" : " bookings"));
+              if (offs.length) parts.push("time off");
+              if (closed) parts.push("closed");
+              return (
+                <button key={d} type="button" onClick={() => { setDay(d); setTab("Day"); }} aria-label={parts.join(", ")} data-date={d}
+                  className={"relative flex min-h-[4.6rem] min-w-0 flex-col items-stretch border-b border-r border-navy-900/8 p-1 text-left sm:min-h-[7.5rem] sm:p-1.5 [&:nth-child(7n)]:border-r-0 " + (allDayOff || closed ? "bg-[repeating-linear-gradient(45deg,#f1ebdd,#f1ebdd_5px,#f8f3e8_5px,#f8f3e8_10px)] " : "") + (inMonth ? "" : "opacity-45")}>
+                  <span className="flex items-center justify-between gap-1">
+                    <span className={"flex size-6 items-center justify-center rounded-full text-xs font-semibold sm:size-7 sm:text-sm " + (isToday ? "bg-navy-900 text-cream-50" : "text-navy-900")}>{Number(d.slice(8))}</span>
+                    {list.length > 0 && <span className="rounded-full bg-gold-500 px-1.5 text-[10px] font-bold leading-4 text-navy-950 sm:hidden">{list.length}</span>}
+                  </span>
+                  {/* phone: first time + dots */}
+                  <span className="mt-1 flex flex-col items-center gap-0.5 sm:hidden">
+                    {list.length > 0 && <span className="text-[10px] font-semibold leading-tight text-navy-900">{fmtTime(list[0].start_min).replace(":00", "").replace(" ", "")}</span>}
+                    {list.length > 0 && (
+                      <span className="flex gap-0.5">
+                        {list.slice(0, 3).map((b) => <span key={b.id} className={"size-1.5 rounded-full " + (b.group_id ? "bg-navy-900" : "bg-gold-500")} />)}
+                        {list.length > 3 && <span className="text-[9px] leading-[6px] text-navy-900/60">+</span>}
+                      </span>
+                    )}
+                    {offs.length > 0 && <span className="text-[9px] font-semibold leading-tight text-navy-900/55">{allDayOff ? "Off" : "Off part"}</span>}
+                    {closed && !offs.length && <span className="text-[9px] leading-tight text-navy-900/45">Closed</span>}
+                  </span>
+                  {/* wider screens: short entries */}
+                  <span className="mt-1 hidden flex-col gap-0.5 sm:flex">
+                    {offs.length > 0 && <span className="truncate rounded bg-navy-900/8 px-1 text-[10px] font-semibold text-navy-900/60">{allDayOff ? "Time off" : "Time off " + fmtTime(offs[0].start_min).replace(":00", "")}</span>}
+                    {closed && !offs.length && <span className="px-1 text-[10px] text-navy-900/45">Closed</span>}
+                    {list.slice(0, shown).map((b) => (
+                      <span key={b.id} className={"truncate rounded border-l-2 px-1 text-[11px] leading-4 text-navy-900 " + (b.group_id ? "border-navy-900 bg-navy-900/8" : "border-gold-500 bg-gold-400/25")}>
+                        <span className="font-semibold">{fmtTime(b.start_min).replace(":00", "").replace(" ", "")}</span> {first(b)}<span className="text-navy-900/55"> · {short(b)}</span>
+                      </span>
+                    ))}
+                    {list.length > shown && <span className="px-1 text-[10px] font-semibold text-gold-600">+{list.length - shown} more</span>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <p className="mt-3 text-xs text-navy-900/55">Tap a day to open it. <span className="hidden sm:inline">Dark entries are part of a multi-day booking. </span><span className="sm:hidden">Numbers show how many bookings. Dark dots are multi-day visits. </span>Striped days are time off or closed.</p>
+      </div>
+    );
+  };
+
   const listView = () => {
     const upcoming = data.bookings.filter((b) => b.date >= data.today);
     const dates = [...new Set(upcoming.map((b) => b.date))].slice(0, 30);
@@ -179,7 +281,7 @@ export default function AdminApp({ services, initialTab = "Day", initialDate, op
   };
 
   return (
-    <div className="mx-auto max-w-xl pb-16">
+    <div className={"mx-auto pb-16 " + (tab === "Month" ? "max-w-4xl" : "max-w-xl")}>
       <div className="sticky top-0 z-20 bg-navy-900 px-4 pb-3 pt-4 text-cream-50">
         <div className="flex items-center justify-between"><p className="font-deco text-xl">Schedule</p><button className="text-xs text-cream-50/70 underline" onClick={async () => { await fetch("/api/admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"logout":true}' }); setAuthed(false); }}>Log out</button></div>
         <div className="-mx-1 mt-3 flex gap-1 overflow-x-auto px-1">
@@ -191,6 +293,7 @@ export default function AdminApp({ services, initialTab = "Day", initialDate, op
         {msg && <p className="mb-4 rounded-xl bg-white px-3 py-2 text-sm text-navy-900" role="status">{msg}</p>}
         {tab === "Day" && dayView()}
         {tab === "Week" && weekView()}
+        {tab === "Month" && monthView()}
         {tab === "List" && listView()}
         {tab === "Hours" && <HoursTab data={data} act={act} />}
         {tab === "Time off" && <BlockTab data={data} act={act} />}
