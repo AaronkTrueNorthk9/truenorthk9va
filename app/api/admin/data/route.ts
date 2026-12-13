@@ -1,7 +1,7 @@
 // Admin API: bookings, hours, settings, blocks. Requires the admin cookie.
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/schedule/db";
-import { cancel, createBooking, getHours, getSettings, move, notify, type Booking } from "@/lib/schedule/core";
+import { cancel, checkGroup, createBooking, createGroup, getHours, getSettings, move, notify, notifyGroup, type Booking } from "@/lib/schedule/core";
 import { isAdmin, icsKey, siteUrl } from "@/lib/schedule/auth";
 import { addDays, isDate, nowLocal } from "@/lib/schedule/time";
 
@@ -33,6 +33,17 @@ export async function POST(req: Request) {
       if ("error" in res) return NextResponse.json({ error: res.error }, { status: 409 });
       if (b.notifyClient) await notify(db, "booked", res.bookings, siteUrl(req)).catch(() => {});
       return NextResponse.json({ ok: true });
+    }
+    case "check-repeat": {
+      const res = await checkGroup(db, b.repeat);
+      if ("error" in res) return NextResponse.json({ error: res.error }, { status: 400 });
+      return NextResponse.json(res);
+    }
+    case "add-repeat": {
+      const res = await createGroup(db, b.repeat, { override: !!b.override });
+      if ("error" in res) return NextResponse.json({ error: res.error, conflicts: "conflicts" in res ? res.conflicts : undefined }, { status: "conflict" in res ? 409 : 400 });
+      if (b.notifyClient) await notifyGroup(db, res.bookings, siteUrl(req)).catch(() => {});
+      return NextResponse.json({ ok: true, count: res.bookings.length });
     }
     case "cancel-booking": {
       const row = await db.first<Booking>("SELECT * FROM bookings WHERE id = ?", b.id);

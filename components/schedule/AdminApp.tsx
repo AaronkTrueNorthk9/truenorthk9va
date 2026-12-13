@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { fieldClass, goldBtn, ghostBtn, fmtDate, fmtTime, addDays, durationLabel } from "./ui";
 
 type Service = { id: string; name: string; price: string; minutes: number; weeks: number };
-type Booking = { id: number; series_id: string; series_index: number; series_count: number; service_id: string; date: string; start_min: number; end_min: number; client_name: string; phone: string; email: string | null; dog_name: string | null; dog_age: string | null; breed: string | null; health_notes: string | null; address: string | null; notes: string | null; source: string; is_sample: number };
+type Booking = { id: number; series_id: string; series_index: number; series_count: number; service_id: string; date: string; start_min: number; end_min: number; client_name: string; phone: string; email: string | null; dog_name: string | null; dog_age: string | null; breed: string | null; health_notes: string | null; address: string | null; notes: string | null; source: string; is_sample: number; group_id?: string | null };
 type Block = { id: number; date: string; all_day: number; start_min: number; end_min: number; note: string | null; is_sample: number };
 type Hours = { weekday: number; enabled: number; start_min: number; end_min: number };
 type Data = { today: string; bookings: Booking[]; blocks: Block[]; hours: Hours[]; settings: Record<string, number>; icsUrl: string | null };
@@ -43,6 +43,15 @@ export default function AdminApp({ services, initialTab = "Day", initialDate, op
   }, [openBooking]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data fetch
   useEffect(() => { load(); }, [load]);
+
+  async function api(body: object) {
+    const r = await fetch("/api/admin/data", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return { ok: r.ok, d: await r.json().catch(() => ({})) };
+  }
+  async function saved(text: string, date: string) {
+    await load(); setMsg("✓ " + text); setDay(date); setTab("Week");
+    window.scrollTo({ top: 0 });
+  }
 
   async function act(body: object, ok?: string) {
     setMsg("");
@@ -93,6 +102,11 @@ export default function AdminApp({ services, initialTab = "Day", initialDate, op
   const byDate = (d: string) => data.bookings.filter((b) => b.date === d).sort((a, b) => a.start_min - b.start_min);
   const blocksOn = (d: string) => data.blocks.filter((b) => b.date === d);
   const hoursOn = (d: string) => data.hours.find((h) => h.weekday === new Date(d + "T12:00:00Z").getUTCDay());
+  const groupInfo = (b: Booking) => {
+    if (!b.group_id) return undefined;
+    const mates = data.bookings.filter((x) => x.group_id === b.group_id).sort((x, y) => x.date.localeCompare(y.date));
+    return mates.length > 1 ? { first: mates[0].date, last: mates[mates.length - 1].date, count: mates.length } : undefined;
+  };
   const label = (b: Booking) => (svc(b.service_id)?.name ?? b.service_id) + (b.series_count > 1 ? " · wk " + b.series_index + "/" + b.series_count : "");
 
   const bookingCard = (b: Booking, compact?: boolean) => (
@@ -179,16 +193,16 @@ export default function AdminApp({ services, initialTab = "Day", initialDate, op
         {tab === "List" && listView()}
         {tab === "Hours" && <HoursTab data={data} act={act} />}
         {tab === "Time off" && <BlockTab data={data} act={act} />}
-        {tab === "+ Add" && <AddTab services={services} today={data.today} act={act} done={(d) => { setDay(d); setTab("Day"); }} />}
+        {tab === "+ Add" && <AddTab services={services} today={data.today} act={act} api={api} saved={saved} done={(d) => { setDay(d); setTab("Day"); }} />}
       </div>
-      {detail && <Detail b={detail} svc={svc(detail.service_id)} close={() => setDetail(null)} act={act} />}
+      {detail && <Detail b={detail} svc={svc(detail.service_id)} group={groupInfo(detail)} close={() => setDetail(null)} act={act} />}
     </div>
   );
 }
 
 type Act = (body: object, ok?: string) => Promise<boolean>;
 
-function Detail({ b, svc, close, act }: { b: Booking; svc?: Service; close: () => void; act: Act }) {
+function Detail({ b, svc, group, close, act }: { b: Booking; svc?: Service; group?: { first: string; last: string; count: number }; close: () => void; act: Act }) {
   const [moving, setMoving] = useState(false);
   const [date, setDate] = useState(b.date);
   const [start, setStart] = useState(b.start_min);
@@ -211,6 +225,7 @@ function Detail({ b, svc, close, act }: { b: Booking; svc?: Service; close: () =
           {row("Service", (svc?.name ?? b.service_id) + (svc ? " · " + svc.price : ""))}
           {row("When", fmtDate(b.date, { weekday: "short", month: "short", day: "numeric" }) + ", " + fmtTime(b.start_min) + "–" + fmtTime(b.end_min))}
           {b.series_count > 1 && row("Course", "Week " + b.series_index + " of " + b.series_count)}
+          {group && row("Multi-day booking", group.count + " visits, " + fmtDate(group.first, { month: "short", day: "numeric" }) + " to " + fmtDate(group.last, { month: "short", day: "numeric" }))}
           {row("Dog", b.dog_name || "-")}
           {row("Dog's age", b.dog_age || "-")}
           {row("Breed / mix", b.breed || "-")}
@@ -222,7 +237,7 @@ function Detail({ b, svc, close, act }: { b: Booking; svc?: Service; close: () =
         </div>
         {moving ? (
           <div className="mt-4 rounded-2xl border border-navy-900/10 bg-white p-4">
-            <p className="font-semibold text-navy-900">Move this {b.series_count > 1 ? "session" : "booking"}</p>
+            <p className="font-semibold text-navy-900">Move this {b.series_count > 1 ? "session" : group ? "visit" : "booking"}</p>
             <label className="mt-3 block text-sm font-semibold text-navy-900">Date<input type="date" className={fieldClass} value={date} onChange={(e) => setDate(e.target.value)} /></label>
             <div className="mt-3"><TimeSelect label="Start time" value={start} onChange={setStart} /></div>
             <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} className="size-5" />Email the client about the change</label>
@@ -301,30 +316,151 @@ function BlockTab({ data, act }: { data: Data; act: Act }) {
   );
 }
 
-function AddTab({ services, today, act, done }: { services: Service[]; today: string; act: Act; done: (d: string) => void }) {
+type Visit = { service_id: string; start_min: number };
+type Conflict = { date: string | null; start_min: number | null; service: string; reason: string; hard: boolean };
+type Review = { count: number; days: number; perDay: number; conflicts: Conflict[] };
+const MAX_VISITS_PER_DAY = 6;
+const dateMid = (d: string) => fmtDate(d, { weekday: "short", month: "short", day: "numeric" });
+const dayCount = (a: string, b: string) => Math.round((new Date(b + "T12:00:00Z").getTime() - new Date(a + "T12:00:00Z").getTime()) / 86400000) + 1;
+
+function AddTab({ services, today, act, api, saved, done }: { services: Service[]; today: string; act: Act; api: (body: object) => Promise<{ ok: boolean; d: Record<string, unknown> }>; saved: (text: string, date: string) => Promise<void>; done: (d: string) => void }) {
   const [f, setF] = useState({ service_id: services[1]?.id ?? services[0].id, date: addDays(today, 1), start_min: 600, client_name: "", phone: "", email: "", dog_name: "", address: "", notes: "" });
   const [notify, setNotify] = useState(false);
   const [override, setOverride] = useState(false);
+  const [repeat, setRepeat] = useState(false);
+  const oneOffServices = services.filter((x) => x.weeks === 1);
+  const [lastDay, setLastDay] = useState(addDays(today, 7));
+  const [visits, setVisits] = useState<Visit[]>([{ service_id: oneOffServices.find((x) => x.id === "visit-30")?.id ?? oneOffServices[0].id, start_min: 480 }]);
+  const [review, setReview] = useState<Review | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
   const s = services.find((x) => x.id === f.service_id)!;
   const set = (k: string) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const svcOf = (id: string) => services.find((x) => x.id === id)!;
+  const endBeforeStart = lastDay < f.date;
+  const days = endBeforeStart ? 0 : dayCount(f.date, lastDay);
+  const total = days * visits.length;
+  const money = days * visits.reduce((n, v) => n + Number(svcOf(v.service_id).price.replace(/\D/g, "")), 0);
+  const summary = endBeforeStart ? "The last day needs to be on or after the first day." : "This will create " + total + " visit" + (total === 1 ? "" : "s") + " (" + visits.length + " per day for " + days + " day" + (days === 1 ? "" : "s") + ").";
+  const repeatBody = () => ({ start_date: f.date, end_date: lastDay, visits, client_name: f.client_name, phone: f.phone, email: f.email, dog_name: f.dog_name, address: f.address, notes: f.notes });
+  const setVisit = (i: number, patch: Partial<Visit>) => setVisits(visits.map((v, j) => (j === i ? { ...v, ...patch } : v)));
+  const addVisit = () => {
+    const last = visits[visits.length - 1];
+    setVisits([...visits, { service_id: last.service_id, start_min: Math.min(1260, last.start_min + 240) }]);
+  };
+  const top = () => window.scrollTo({ top: 0 });
+
+  async function doReview() {
+    setErr(""); setBusy(true);
+    const { ok, d } = await api({ action: "check-repeat", repeat: repeatBody() });
+    setBusy(false);
+    if (!ok) { setErr(String(d.error ?? "Something went wrong.")); return; }
+    setReview(d as unknown as Review); setOverride(false); top();
+  }
+  async function doCreate() {
+    setErr(""); setBusy(true);
+    const { ok, d } = await api({ action: "add-repeat", repeat: repeatBody(), notifyClient: notify, override });
+    setBusy(false);
+    if (!ok) {
+      if (Array.isArray(d.conflicts)) setReview((r) => (r ? { ...r, conflicts: d.conflicts as Conflict[] } : r));
+      setErr(String(d.error ?? "Something went wrong.")); return;
+    }
+    setReview(null);
+    await saved(total + " visits added.", f.date);
+  }
+
+  if (repeat && review) {
+    const hard = review.conflicts.filter((c) => c.hard);
+    const soft = review.conflicts.filter((c) => !c.hard);
+    const perDayList = [...visits].sort((a, b) => a.start_min - b.start_min);
+    return (
+      <div>
+        <h2 className="text-xl font-semibold text-navy-900">Check and confirm</h2>
+        <p className="mt-1 text-sm text-navy-900/60">Nothing is saved until you tap the gold button.</p>
+        <div className="mt-4 space-y-3 rounded-2xl border border-navy-900/10 bg-white p-4">
+          <p className="rounded-xl bg-gold-400/20 px-3 py-2 text-base font-semibold text-navy-900" data-testid="review-summary">This will create {review.count} visits ({review.perDay} per day for {review.days} day{review.days === 1 ? "" : "s"}).</p>
+          <div className="text-sm text-navy-900">
+            <p className="font-semibold">{f.client_name}{f.dog_name ? " · " + f.dog_name : ""}</p>
+            <p className="text-navy-900/70">{dateMid(f.date)} to {dateMid(lastDay)}</p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-widest text-gold-600">Every day</p>
+            <ul className="mt-1 space-y-1 text-sm text-navy-900">
+              {perDayList.map((v, i) => { const sv = svcOf(v.service_id); return <li key={i}>{fmtTime(v.start_min)}–{fmtTime(v.start_min + sv.minutes)} · {sv.name} · {sv.price}</li>; })}
+            </ul>
+          </div>
+          <p className="text-sm text-navy-900/70">Total for all visits: <span className="font-semibold text-navy-900">${money}</span> (paid to you in person).</p>
+          {!review.conflicts.length && <p className="rounded-xl bg-green-50 px-3 py-2 text-sm text-green-800" role="status">✓ No overlaps. Every visit fits on the calendar.</p>}
+          {review.conflicts.length > 0 && (
+            <div className="rounded-xl bg-amber-50 p-3 text-sm text-navy-900" role="alert">
+              <p className="font-semibold">⚠️ {review.conflicts.length} visit{review.conflicts.length === 1 ? "" : "s"} overlap something already on your calendar:</p>
+              <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto">
+                {review.conflicts.map((c, i) => <li key={i}>• {c.date ? dateMid(c.date) : "Every day"}{c.start_min != null ? ", " + fmtTime(c.start_min) : ""}: {c.reason}</li>)}
+              </ul>
+              {hard.length > 0 && <p className="mt-2 font-semibold text-red-700">Visits that start at exactly the same time as another booking can&apos;t be added. Go back and change the dates or times.</p>}
+              {!hard.length && soft.length > 0 && (
+                <label className="mt-3 flex items-start gap-2 font-semibold"><input type="checkbox" className="mt-0.5 size-5" checked={override} onChange={(e) => setOverride(e.target.checked)} />Add them anyway, even though they overlap</label>
+              )}
+            </div>
+          )}
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Send one confirmation email for all {review.count} visits{f.email ? "" : " (just to you, since there's no client email)"}</label>
+          {err && <p className="text-sm text-red-700" role="alert">{err}</p>}
+          <div className="flex gap-3">
+            <button className={ghostBtn} onClick={() => { setReview(null); setErr(""); top(); }}>Back</button>
+            <button className={goldBtn + " flex-1"} disabled={busy || hard.length > 0 || (soft.length > 0 && !override)} onClick={doCreate}>{busy ? "Adding…" : "Add " + review.count + " visits"}</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div>
       <h2 className="text-xl font-semibold text-navy-900">Add a booking</h2>
       <p className="mt-1 text-sm text-navy-900/60">For clients who call or text you.</p>
       <div className="mt-4 space-y-3 rounded-2xl border border-navy-900/10 bg-white p-4">
-        <label className="block text-sm font-semibold text-navy-900">Service<select className={fieldClass} value={f.service_id} onChange={set("service_id")}>{services.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.price}</option>)}</select></label>
-        {s.weeks > 1 && <p className="text-xs text-navy-900/60">Books {s.weeks} weekly sessions at the same time.</p>}
-        <div className="grid grid-cols-2 gap-2"><label className="block text-sm font-semibold text-navy-900">Date<input type="date" className={fieldClass} value={f.date} onChange={set("date")} /></label><TimeSelect label="Time" value={f.start_min} onChange={(v) => setF({ ...f, start_min: v })} /></div>
-        <p className="text-xs text-navy-900/55">{durationLabel(s.minutes)} · ends {fmtTime(f.start_min + s.minutes)}</p>
+        <label className="flex items-start gap-3 rounded-xl bg-gold-400/15 p-3 text-sm font-semibold text-navy-900"><input type="checkbox" className="mt-0.5 size-5" checked={repeat} onChange={(e) => { setRepeat(e.target.checked); setErr(""); }} /><span>Repeat over several days<span className="block text-xs font-normal text-navy-900/65">For dog sitting or anything that happens every day. Enter it once.</span></span></label>
+        {!repeat && (<>
+          <label className="block text-sm font-semibold text-navy-900">Service<select className={fieldClass} value={f.service_id} onChange={set("service_id")}>{services.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.price}</option>)}</select></label>
+          {s.weeks > 1 && <p className="text-xs text-navy-900/60">Books {s.weeks} weekly sessions at the same time.</p>}
+          <div className="grid grid-cols-2 gap-2"><label className="block text-sm font-semibold text-navy-900">Date<input type="date" className={fieldClass} value={f.date} onChange={set("date")} /></label><TimeSelect label="Time" value={f.start_min} onChange={(v) => setF({ ...f, start_min: v })} /></div>
+          <p className="text-xs text-navy-900/55">{durationLabel(s.minutes)} · ends {fmtTime(f.start_min + s.minutes)}</p>
+        </>)}
+        {repeat && (<>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block text-sm font-semibold text-navy-900">First day<input type="date" className={fieldClass} value={f.date} onChange={(e) => { const v = e.target.value; setF({ ...f, date: v }); if (v && lastDay < v) setLastDay(v); }} /></label>
+            <label className="block text-sm font-semibold text-navy-900">Last day<input type="date" className={fieldClass} value={lastDay} min={f.date} onChange={(e) => setLastDay(e.target.value)} /></label>
+          </div>
+          <p className="text-xs text-navy-900/55">The last day is included.</p>
+          <p className="pt-1 text-sm font-semibold text-navy-900">Visits each day</p>
+          {visits.map((v, i) => {
+            const sv = svcOf(v.service_id);
+            return (
+              <div key={i} className="rounded-xl border border-navy-900/10 bg-cream-50 p-3" data-testid="visit-row">
+                <div className="flex items-center justify-between"><p className="text-xs font-semibold uppercase tracking-widest text-gold-600">Visit {i + 1}</p>{visits.length > 1 && <button type="button" className="min-h-10 px-2 text-sm font-semibold text-red-700 underline" onClick={() => setVisits(visits.filter((_, j) => j !== i))}>Remove</button>}</div>
+                <label className="block text-sm font-semibold text-navy-900">Service<select className={fieldClass} value={v.service_id} onChange={(e) => setVisit(i, { service_id: e.target.value })}>{oneOffServices.map((x) => <option key={x.id} value={x.id}>{x.name.replace("Dog Sitting - ", "Sitting: ")} · {x.price}</option>)}</select></label>
+                <div className="mt-2"><TimeSelect label="Start time" value={v.start_min} onChange={(t) => setVisit(i, { start_min: t })} /></div>
+                <p className="mt-1 text-xs text-navy-900/55">{durationLabel(sv.minutes)} · ends {fmtTime(v.start_min + sv.minutes)}</p>
+              </div>
+            );
+          })}
+          <button type="button" className={ghostBtn + " w-full"} disabled={visits.length >= MAX_VISITS_PER_DAY} onClick={addVisit}>+ Add another visit</button>
+          <p className={"rounded-xl px-3 py-2 text-sm font-semibold " + (endBeforeStart ? "bg-red-50 text-red-700" : "bg-gold-400/20 text-navy-900")} data-testid="live-summary" role="status">{summary}</p>
+        </>)}
         <label className="block text-sm font-semibold text-navy-900">Client name<input className={fieldClass} value={f.client_name} onChange={set("client_name")} /></label>
         <label className="block text-sm font-semibold text-navy-900">Phone<input type="tel" className={fieldClass} value={f.phone} onChange={set("phone")} /></label>
         <label className="block text-sm font-semibold text-navy-900">Email (optional)<input type="email" className={fieldClass} value={f.email} onChange={set("email")} /></label>
         <label className="block text-sm font-semibold text-navy-900">Dog&apos;s name<input className={fieldClass} value={f.dog_name} onChange={set("dog_name")} /></label>
         <label className="block text-sm font-semibold text-navy-900">Address or meeting spot<input className={fieldClass} value={f.address} onChange={set("address")} /></label>
         <label className="block text-sm font-semibold text-navy-900">Notes<textarea rows={2} className={fieldClass} value={f.notes} onChange={set("notes")} /></label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Email the client a confirmation</label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={override} onChange={(e) => setOverride(e.target.checked)} />Allow even if it overlaps</label>
-        <button className={goldBtn + " w-full"} disabled={!f.client_name.trim() || !f.phone.trim()} onClick={async () => { if (await act({ action: "add-booking", booking: f, notifyClient: notify, override }, "Booking added.")) done(f.date); }}>Add booking</button>
+        {!repeat && (<>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Email the client a confirmation</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={override} onChange={(e) => setOverride(e.target.checked)} />Allow even if it overlaps</label>
+        </>)}
+        {err && <p className="text-sm text-red-700" role="alert">{err}</p>}
+        {repeat
+          ? <button className={goldBtn + " w-full"} disabled={busy || endBeforeStart || !f.client_name.trim() || !f.phone.trim()} onClick={doReview}>{busy ? "Checking…" : "Review " + total + " visits"}</button>
+          : <button className={goldBtn + " w-full"} disabled={!f.client_name.trim() || !f.phone.trim()} onClick={async () => { if (await act({ action: "add-booking", booking: f, notifyClient: notify, override }, "Booking added.")) done(f.date); }}>Add booking</button>}
       </div>
     </div>
   );
