@@ -3,6 +3,7 @@ import { getDb } from "@/lib/schedule/db";
 import { createBooking, notify } from "@/lib/schedule/core";
 import { isDate } from "@/lib/schedule/time";
 import { siteUrl } from "@/lib/schedule/auth";
+import { googleUrl } from "@/lib/schedule/ics";
 
 export async function POST(req: Request) {
   const b = await req.json().catch(() => ({}));
@@ -19,5 +20,5 @@ export async function POST(req: Request) {
   const res = await createBooking(db, input);
   if ("error" in res) return NextResponse.json({ error: res.error }, { status: res.conflict ? 409 : 400 });
   await notify(db, "booked", res.bookings, siteUrl(req)).catch((e) => console.error("notify failed", e));
-  return NextResponse.json({ ok: true, token: res.token, bookings: res.bookings.map((b) => ({ ...b, token: undefined })) });
+  return NextResponse.json({ ok: true, token: res.token, google: res.bookings.length === 1 ? googleUrl(res.bookings[0]) : null, bookings: res.bookings.map((b) => ({ ...b, token: undefined })) });
 }

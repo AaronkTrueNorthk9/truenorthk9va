@@ -23,5 +23,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error, ...rest }, { status: "conflict" in res ? 409 : 400 });
   }
   await notifyGroup(db, res.bookings, siteUrl(req)).catch((e) => console.error("notify failed", e));
-  return NextResponse.json({ ok: true, count: res.bookings.length, total: res.bookings.reduce((n, x) => n + (x.price ?? 0), 0) });
+  return NextResponse.json({ ok: true, token: res.bookings[0]?.token, count: res.bookings.length, total: res.bookings.reduce((n, x) => n + (x.price ?? 0), 0) });
 }

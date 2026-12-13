@@ -4,6 +4,7 @@ import { addDays, dayDiff, fmtDate, fmtTime, isDate, nowLocal, weekday } from ".
 import { normalPrice, visitPrice, multidayApplies, MULTIDAY_RATE_TEXT, CUSTOMER_MULTI } from "./pricing";
 import { sendEmail } from "@/lib/email";
 import { business } from "@/lib/content";
+import { icsUrl, googleUrl } from "./ics";
 
 export type Settings = { buffer_min: number; min_notice_hours: number; max_days_ahead: number; slot_step_min: number };
 export type Hours = { weekday: number; enabled: number; start_min: number; end_min: number };
@@ -290,14 +291,16 @@ export async function notifyGroup(db: Db, rows: Booking[], siteUrl: string) {
   const rateLine = multidayApplies([...new Set(rows.map((r) => r.service_id))], days) ? MULTIDAY_RATE_TEXT : "";
   const aaron = process.env.CONTACT_TO_EMAIL ?? business.email;
   if (b.email) {
-    await mail(db, "client-booked-group", b.email, "Your True North K9 visits are confirmed (" + range + ")", [
+    const text = [
       "Hi " + b.client_name.split(" ")[0] + ",", "",
       "Your " + rows.length + " visits are confirmed for " + range + ":", "", ...lines, "",
       ...kinds, rateLine, "Total: $" + total, "",
       b.address ? "Location: " + b.address : "",
-      "Need to change or cancel a visit? Call or text Aaron at 540-847-5327.", "",
+      "Need to change or cancel a visit? Call or text Aaron at 540-847-5327.",
+      "Add to Calendar: " + icsUrl(siteUrl, b.token), "",
       "No payment is taken online. You'll pay Aaron in person.", "", "True North K9",
-    ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n"));
+    ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
+    await mail(db, "client-booked-group", b.email, "Your True North K9 visits are confirmed (" + range + ")", text, clientHtml(text, { ics: icsUrl(siteUrl, b.token) }));
   }
   await mail(db, "aaron-booked-group", aaron, (b.source === "online" ? "New online booking, " : "Booked ") + rows.length + " visits: " + b.client_name + " (" + range + ")", [
     rows.length + " visits " + (b.source === "online" ? "booked online by the client (auto-confirmed)." : "added.") , "", ...lines, "", ...kinds.map((k) => "Service: " + k), rateLine, "Total: $" + total, "",
@@ -402,9 +405,19 @@ export async function logEmail(db: Db, kind: string, to: string, subject: string
   await db.run("INSERT INTO email_log (to_addr, subject, body, kind, dry_run) VALUES (?,?,?,?,?)", to, subject, dryRun ? text : "(not stored)", kind, dryRun ? 1 : 0);
 }
 
-async function mail(db: Db, kind: string, to: string, subject: string, text: string) {
-  const res = await sendEmail({ to, subject, text });
-  await logEmail(db, kind, to, subject, text, res.dryRun);
+async function mail(db: Db, kind: string, to: string, subject: string, text: string, html?: string) {
+  const res = await sendEmail({ to, subject, text, html });
+  // Dry-run log keeps the HTML too (after a marker) so local tests can check it.
+  await logEmail(db, kind, to, subject, html && res.dryRun ? text + "\n[HTML]\n" + html : text, res.dryRun);
+}
+
+const htmlEsc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** HTML version of a plain-text client email, with an "Add to Calendar" button (and a Google Calendar link when there is one event). */
+function clientHtml(text: string, cal: { ics: string; google?: string }) {
+  const body = htmlEsc(text).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#8a6a2f">$1</a>').replace(/\n/g, "<br>");
+  const btn = '<a href="' + htmlEsc(cal.ics) + '" style="display:inline-block;background:#d4a94e;color:#0a0e1a;text-decoration:none;font-weight:600;font-size:16px;padding:14px 28px;border-radius:999px">Add to Calendar</a>';
+  const g = cal.google ? '<p style="margin:12px 0 0;font-size:14px"><a href="' + htmlEsc(cal.google) + '" style="color:#8a6a2f">Google Calendar</a></p>' : "";
+  return '<div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#0a0e1a;max-width:560px"><div>' + body + '</div><p style="margin:22px 0 0">' + btn + "</p>" + g + "</div>";
 }
 
 export async function notify(db: Db, kind: "booked" | "cancelled" | "moved", rows: Booking[], siteUrl: string) {
@@ -414,16 +427,18 @@ export async function notify(db: Db, kind: "booked" | "cancelled" | "moved", row
   const aaron = process.env.CONTACT_TO_EMAIL ?? business.email;
   const verb = kind === "booked" ? "confirmed" : kind === "moved" ? "rescheduled" : "cancelled";
   if (b.email) {
-    await mail(db, "client-" + kind, b.email, "Your True North K9 booking is " + verb, [
+    const text = [
       "Hi " + b.client_name.split(" ")[0] + ",", "",
       "Your booking is " + verb + ".", "",
       service.name + " (" + service.price + (service.weeks > 1 ? " total, " + durationLabel(service.minutes) + " each" : ", " + durationLabel(service.minutes)) + ")",
       when, "",
       b.address ? "Location: " + b.address : "",
       kind !== "cancelled" ? "Need to cancel or change the time? " + manage : "",
+      kind === "booked" ? "Add to Calendar: " + icsUrl(siteUrl, b.token) : "",
       "", "No payment is taken online. You'll pay Aaron in person.",
       "Questions? Call or text Aaron at 540-847-5327.", "", "True North K9",
-    ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n"));
+    ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
+    await mail(db, "client-" + kind, b.email, "Your True North K9 booking is " + verb, text, kind === "booked" ? clientHtml(text, { ics: icsUrl(siteUrl, b.token), google: rows.length > 1 ? undefined : googleUrl(b) }) : undefined);
   }
   await mail(db, "aaron-" + kind, aaron, "Booking " + verb + ": " + service.name + " - " + b.client_name, [
     "Booking " + verb + ".", "", "Service: " + service.name + " (" + service.price + ")", "When: " + when, "",

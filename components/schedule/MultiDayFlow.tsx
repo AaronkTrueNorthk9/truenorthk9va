@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CUSTOMER_MULTI, MULTIDAY_MIN_DAYS, MULTIDAY_RATE_TEXT, MULTIDAY_RATES, normalPrice, visitPrice } from "@/lib/schedule/pricing";
 import { Card, Steps, fieldClass, goldBtn, ghostBtn, fmtDate, fmtTime, addDays } from "./ui";
+import AddToCalendar from "./AddToCalendar";
 
 type Visit = { service_id: string; start_min: number };
 type Item = { date: string; service_id: string; start_min: number };
@@ -47,6 +48,7 @@ export default function MultiDayFlow({ onExit }: { onExit: () => void }) {
   const [error, setError] = useState("");
   const [errorCount, setErrorCount] = useState(0);
   const [bookedTotal, setBookedTotal] = useState(0);
+  const [bookedToken, setBookedToken] = useState("");
   const scrollAfter = useRef<null | "top" | "error">(null);
   const [navCount, setNavCount] = useState(0);
   const today = todayNY();
@@ -205,7 +207,7 @@ export default function MultiDayFlow({ onExit }: { onExit: () => void }) {
     setStatus("sending"); setError("");
     const r = await fetch("/api/schedule/multi/book", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, items }) });
     const d = await r.json().catch(() => ({}));
-    if (r.ok) { setBookedTotal(d.total ?? check?.total ?? 0); setStatus("done"); return; }
+    if (r.ok) { setBookedTotal(d.total ?? check?.total ?? 0); setBookedToken(d.token ?? ""); setStatus("done"); return; }
     setStatus("idle");
     if (r.status === 409) {
       // Something was taken while they were filling this in: nothing was booked. Show the fresh problems with new suggestions.
@@ -252,6 +254,7 @@ export default function MultiDayFlow({ onExit }: { onExit: () => void }) {
           {discountApplies && <p className="mt-1 text-xs text-navy-900/65">{MULTIDAY_RATE_TEXT}</p>}
           <p className="mt-1 text-sm text-navy-900/75">{form.address}</p>
           <p className="mt-4 text-sm leading-relaxed text-navy-900/70">One confirmation email with all your visits is on its way to {form.email}. You&apos;ll also get a reminder the day before each day of visits. To change or cancel a visit, call or text Aaron at 540-847-5327.</p>
+          <AddToCalendar token={bookedToken} />
           <p className="mt-3 text-sm text-navy-900/70">No payment online. You&apos;ll pay Aaron in person.</p>
         </div>
       </Card>

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { CGC_PUBLIC_PLACE_NOTE, CGC_PLACES } from "@/lib/schedule/services";
 import { Card, Steps, fieldClass, goldBtn, ghostBtn, fmtDate, fmtTime, addDays, durationLabel } from "./ui";
 import SlotPicker, { type Day } from "./SlotPicker";
+import AddToCalendar from "./AddToCalendar";
 
 type Service = { id: string; group: string; name: string; price: string; minutes: number; weeks: number; note?: string; publicPlace?: boolean };
 
@@ -31,6 +32,7 @@ export default function BookingFlow({ services, initialService = null, onPickMul
   }
   useEffect(() => { if (preselected) loadTimes(preselected); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- load times for the preselected service
   const [status, setStatus] = useState<"idle" | "sending" | "done">("idle");
+  const [cal, setCal] = useState<{ token: string; google: string | null }>({ token: "", google: null });
   const [error, setError] = useState("");
 
   async function loadTimes(s: Service) {
@@ -50,7 +52,7 @@ export default function BookingFlow({ services, initialService = null, onPickMul
     setStatus("sending"); setError("");
     const r = await fetch("/api/schedule/book", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, service_id: service.id, date: slot.date, start_min: slot.start }) });
     const data = await r.json().catch(() => ({}));
-    if (r.ok) { setStatus("done"); return; }
+    if (r.ok) { setCal({ token: data.token ?? "", google: data.google ?? null }); setStatus("done"); return; }
     setStatus("idle");
     const msg = data.error ?? "Something went wrong. Please try again.";
     // Slot taken: go back to Time but keep the message so the client sees why.
@@ -178,6 +180,7 @@ export default function BookingFlow({ services, initialService = null, onPickMul
           <p className="mt-1 text-sm text-navy-900/75">{service.weeks > 1 ? "Every " + fmtDate(slot.date, { weekday: "long" }) + " at " + fmtTime(slot.start) + " for " + service.weeks + " weeks, starting " + fmtDate(slot.date, { month: "long", day: "numeric" }) : fmtDate(slot.date) + " at " + fmtTime(slot.start)}</p>
           <p className="mt-1 text-sm text-navy-900/75">{form.address}</p>
           <p className="mt-4 text-sm leading-relaxed text-navy-900/70">A confirmation is on its way to {form.email}, with a link to cancel or reschedule. You&apos;ll also get a reminder the day before.</p>
+          <AddToCalendar token={cal.token} google={cal.google} />
           <p className="mt-3 text-sm text-navy-900/70">No payment online. You&apos;ll pay Aaron ({service.price}) in person.</p>
         </div>
       </Card>
