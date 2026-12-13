@@ -414,6 +414,8 @@ async function mail(db: Db, kind: string, to: string, subject: string, text: str
 const htmlEsc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 /** HTML version of a plain-text client email, with an "Add to Calendar" button (and a Google Calendar link when there is one event). */
 function clientHtml(text: string, cal: { ics: string; google?: string }) {
+  // The plain "Add to Calendar: <link>" line is for the text version only; the HTML version has the button instead.
+  text = text.split("\n").filter((l) => !l.startsWith("Add to Calendar: ")).join("\n");
   const body = htmlEsc(text).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#8a6a2f">$1</a>').replace(/\n/g, "<br>");
   const btn = '<a href="' + htmlEsc(cal.ics) + '" style="display:inline-block;background:#d4a94e;color:#0a0e1a;text-decoration:none;font-weight:600;font-size:16px;padding:14px 28px;border-radius:999px">Add to Calendar</a>';
   const g = cal.google ? '<p style="margin:12px 0 0;font-size:14px"><a href="' + htmlEsc(cal.google) + '" style="color:#8a6a2f">Google Calendar</a></p>' : "";
