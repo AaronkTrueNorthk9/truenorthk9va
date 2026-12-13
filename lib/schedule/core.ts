@@ -1,6 +1,7 @@
 import type { Db, Stmt } from "./db";
 import { schedServices, serviceById, durationLabel, type SchedService } from "./services";
 import { addDays, dayDiff, fmtDate, fmtTime, isDate, nowLocal, weekday } from "./time";
+import { normalPrice, visitPrice, multidayApplies, MULTIDAY_RATE_TEXT } from "./pricing";
 import { sendEmail } from "@/lib/email";
 import { business } from "@/lib/content";
 
@@ -11,7 +12,7 @@ export type Booking = {
   id: number; series_id: string; series_index: number; series_count: number; service_id: string; date: string;
   start_min: number; end_min: number; status: string; client_name: string; phone: string; email: string | null;
   dog_name: string | null; dog_age?: string | null; breed?: string | null; health_notes?: string | null; address: string | null; notes: string | null; token: string; source: string;
-  reminder_sent: number; is_sample: number; group_id?: string | null;
+  reminder_sent: number; is_sample: number; group_id?: string | null; price?: number | null;
 };
 
 export async function getSettings(db: Db): Promise<Settings> {
@@ -176,8 +177,8 @@ export async function createGroup(db: Db, input: GroupInput, opts: { override?: 
   }
   const groupId = crypto.randomUUID();
   const stmts: Stmt[] = p.plan.map((v) => ({
-    sql: "INSERT INTO bookings (series_id, series_index, series_count, group_id, service_id, date, start_min, end_min, client_name, phone, email, dog_name, dog_age, breed, health_notes, address, notes, token, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    params: [crypto.randomUUID(), 1, 1, groupId, v.service.id, v.date, v.start, v.end, input.client_name, input.phone, input.email || null, input.dog_name || null, input.dog_age || null, input.breed || null, input.health_notes || null, input.address || null, input.notes || null, crypto.randomUUID().replace(/-/g, ""), "manual"],
+    sql: "INSERT INTO bookings (series_id, series_index, series_count, group_id, price, service_id, date, start_min, end_min, client_name, phone, email, dog_name, dog_age, breed, health_notes, address, notes, token, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    params: [crypto.randomUUID(), 1, 1, groupId, visitPrice(v.service.id, p.days), v.service.id, v.date, v.start, v.end, input.client_name, input.phone, input.email || null, input.dog_name || null, input.dog_age || null, input.breed || null, input.health_notes || null, input.address || null, input.notes || null, crypto.randomUUID().replace(/-/g, ""), "manual"],
   }));
   try {
     await db.batch(stmts);
@@ -194,23 +195,29 @@ export async function notifyGroup(db: Db, rows: Booking[], siteUrl: string) {
   const byDate = new Map<string, Booking[]>();
   for (const r of rows) byDate.set(r.date, [...(byDate.get(r.date) ?? []), r]);
   const lines = [...byDate.entries()].map(([date, list]) => fmtDate(date, { weekday: "short", month: "short", day: "numeric" }) + ": " + list.map((r) => fmtTime(r.start_min) + " (" + durationLabel(r.end_min - r.start_min) + ")").join(", "));
-  const total = rows.reduce((n, r) => n + Number((serviceById(r.service_id)?.price ?? "").replace(/\D/g, "")), 0);
+  const total = rows.reduce((n, r) => n + (r.price ?? normalPrice(r.service_id)), 0);
   const first = rows[0].date, last = rows[rows.length - 1].date;
   const range = first === last ? fmtDate(first, { month: "short", day: "numeric" }) : fmtDate(first, { month: "short", day: "numeric" }) + " to " + fmtDate(last, { month: "short", day: "numeric" });
-  const kinds = [...new Set(rows.map((r) => serviceById(r.service_id)?.name ?? r.service_id))];
+  const kinds = [...new Set(rows.map((r) => {
+    const s = serviceById(r.service_id);
+    const charged = r.price ?? normalPrice(r.service_id);
+    return (s?.name ?? r.service_id) + " - $" + charged + (s && charged !== normalPrice(r.service_id) ? " (normally " + s.price + ")" : "");
+  }))];
+  const days = new Set(rows.map((r) => r.date)).size;
+  const rateLine = multidayApplies([...new Set(rows.map((r) => r.service_id))], days) ? MULTIDAY_RATE_TEXT : "";
   const aaron = process.env.CONTACT_TO_EMAIL ?? business.email;
   if (b.email) {
     await mail(db, "client-booked-group", b.email, "Your True North K9 visits are confirmed (" + range + ")", [
       "Hi " + b.client_name.split(" ")[0] + ",", "",
       "Your " + rows.length + " visits are confirmed for " + range + ":", "", ...lines, "",
-      kinds.join(" / "), "Total: $" + total, "",
+      ...kinds, rateLine, "Total: $" + total, "",
       b.address ? "Location: " + b.address : "",
       "Need to change or cancel a visit? Call or text Aaron at 540-847-5327.", "",
       "No payment is taken online. You'll pay Aaron in person.", "", "True North K9",
     ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n"));
   }
   await mail(db, "aaron-booked-group", aaron, "Booked " + rows.length + " visits: " + b.client_name + " (" + range + ")", [
-    rows.length + " visits added.", "", ...lines, "", "Services: " + kinds.join(" / "), "Total: $" + total, "",
+    rows.length + " visits added.", "", ...lines, "", ...kinds.map((k) => "Service: " + k), rateLine, "Total: $" + total, "",
     "Client: " + b.client_name, "Phone: " + b.phone, "Email: " + (b.email || "none"), "Dog: " + (b.dog_name || "-"),
     "Address/area: " + (b.address || "-"), "Notes: " + (b.notes || "-"), "", "Admin: " + siteUrl + "/admin",
   ].join("\n"));

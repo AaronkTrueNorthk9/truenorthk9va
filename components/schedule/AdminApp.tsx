@@ -1,10 +1,11 @@
 "use client";
 // Aaron's admin screen (preview). Passcode login, day/week/list views, hours, time off, manual bookings.
 import { useCallback, useEffect, useState } from "react";
+import { visitPrice, normalPrice, multidayApplies, MULTIDAY_RATE_TEXT } from "@/lib/schedule/pricing";
 import { fieldClass, goldBtn, ghostBtn, fmtDate, fmtTime, addDays, durationLabel } from "./ui";
 
 type Service = { id: string; name: string; price: string; minutes: number; weeks: number };
-type Booking = { id: number; series_id: string; series_index: number; series_count: number; service_id: string; date: string; start_min: number; end_min: number; client_name: string; phone: string; email: string | null; dog_name: string | null; dog_age: string | null; breed: string | null; health_notes: string | null; address: string | null; notes: string | null; source: string; is_sample: number; group_id?: string | null };
+type Booking = { id: number; series_id: string; series_index: number; series_count: number; service_id: string; date: string; start_min: number; end_min: number; client_name: string; phone: string; email: string | null; dog_name: string | null; dog_age: string | null; breed: string | null; health_notes: string | null; address: string | null; notes: string | null; source: string; is_sample: number; group_id?: string | null; price?: number | null };
 type Block = { id: number; date: string; all_day: number; start_min: number; end_min: number; note: string | null; is_sample: number };
 type Hours = { weekday: number; enabled: number; start_min: number; end_min: number };
 type Data = { today: string; bookings: Booking[]; blocks: Block[]; hours: Hours[]; settings: Record<string, number>; icsUrl: string | null };
@@ -222,7 +223,7 @@ function Detail({ b, svc, group, close, act }: { b: Booking; svc?: Service; grou
           <a href={b.address ? "https://maps.apple.com/?q=" + encodeURIComponent(b.address) : "#"} className="flex min-h-14 flex-col items-center justify-center rounded-2xl bg-navy-900 text-xs font-semibold text-cream-50 no-underline"><span className="text-lg">📍</span>Map</a>
         </div>
         <div className="mt-4 divide-y divide-navy-900/10 rounded-2xl border border-navy-900/10 bg-white">
-          {row("Service", (svc?.name ?? b.service_id) + (svc ? " · " + svc.price : ""))}
+          {row("Service", (svc?.name ?? b.service_id) + (b.price != null ? " · $" + b.price + (svc && b.price !== normalPrice(b.service_id) ? " (multi-day rate, normally " + svc.price + ")" : "") : svc ? " · " + svc.price : ""))}
           {row("When", fmtDate(b.date, { weekday: "short", month: "short", day: "numeric" }) + ", " + fmtTime(b.start_min) + "–" + fmtTime(b.end_min))}
           {b.series_count > 1 && row("Course", "Week " + b.series_index + " of " + b.series_count)}
           {group && row("Multi-day booking", group.count + " visits, " + fmtDate(group.first, { month: "short", day: "numeric" }) + " to " + fmtDate(group.last, { month: "short", day: "numeric" }))}
@@ -340,8 +341,9 @@ function AddTab({ services, today, act, api, saved, done }: { services: Service[
   const endBeforeStart = lastDay < f.date;
   const days = endBeforeStart ? 0 : dayCount(f.date, lastDay);
   const total = days * visits.length;
-  const money = days * visits.reduce((n, v) => n + Number(svcOf(v.service_id).price.replace(/\D/g, "")), 0);
-  const summary = endBeforeStart ? "The last day needs to be on or after the first day." : "This will create " + total + " visit" + (total === 1 ? "" : "s") + " (" + visits.length + " per day for " + days + " day" + (days === 1 ? "" : "s") + ").";
+  const money = days * visits.reduce((n, v) => n + visitPrice(v.service_id, days), 0);
+  const discounted = !endBeforeStart && multidayApplies(visits.map((v) => v.service_id), days);
+  const summary = endBeforeStart ? "The last day needs to be on or after the first day." : "This will create " + total + " visit" + (total === 1 ? "" : "s") + " (" + visits.length + " per day for " + days + " day" + (days === 1 ? "" : "s") + ")" + (total ? " · $" + money + " total" : "") + ".";
   const repeatBody = () => ({ start_date: f.date, end_date: lastDay, visits, client_name: f.client_name, phone: f.phone, email: f.email, dog_name: f.dog_name, address: f.address, notes: f.notes });
   const setVisit = (i: number, patch: Partial<Visit>) => setVisits(visits.map((v, j) => (j === i ? { ...v, ...patch } : v)));
   const addVisit = () => {
@@ -386,7 +388,8 @@ function AddTab({ services, today, act, api, saved, done }: { services: Service[
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-gold-600">Every day</p>
             <ul className="mt-1 space-y-1 text-sm text-navy-900">
-              {perDayList.map((v, i) => { const sv = svcOf(v.service_id); return <li key={i}>{fmtTime(v.start_min)}–{fmtTime(v.start_min + sv.minutes)} · {sv.name} · {sv.price}</li>; })}
+              {perDayList.map((v, i) => { const sv = svcOf(v.service_id); const pr = visitPrice(v.service_id, review.days); return <li key={i}>{fmtTime(v.start_min)}–{fmtTime(v.start_min + sv.minutes)} · {sv.name} · ${pr}{pr !== normalPrice(v.service_id) ? <span className="text-navy-900/55"> (normally {sv.price})</span> : null}</li>; })}
+              {multidayApplies(visits.map((v) => v.service_id), review.days) && <p className="mt-2 rounded-lg bg-gold-400/20 px-2 py-1 text-sm font-semibold text-navy-900" data-testid="review-rate">{MULTIDAY_RATE_TEXT}</p>}
             </ul>
           </div>
           <p className="text-sm text-navy-900/70">Total for all visits: <span className="font-semibold text-navy-900">${money}</span> (paid to you in person).</p>
@@ -445,7 +448,7 @@ function AddTab({ services, today, act, api, saved, done }: { services: Service[
             );
           })}
           <button type="button" className={ghostBtn + " w-full"} disabled={visits.length >= MAX_VISITS_PER_DAY} onClick={addVisit}>+ Add another visit</button>
-          <p className={"rounded-xl px-3 py-2 text-sm font-semibold " + (endBeforeStart ? "bg-red-50 text-red-700" : "bg-gold-400/20 text-navy-900")} data-testid="live-summary" role="status">{summary}</p>
+          <p className={"rounded-xl px-3 py-2 text-sm font-semibold " + (endBeforeStart ? "bg-red-50 text-red-700" : "bg-gold-400/20 text-navy-900")} data-testid="live-summary" role="status">{summary}{discounted && <span className="mt-1 block text-xs font-normal" data-testid="live-rate">{MULTIDAY_RATE_TEXT}</span>}</p>
         </>)}
         <label className="block text-sm font-semibold text-navy-900">Client name<input className={fieldClass} value={f.client_name} onChange={set("client_name")} /></label>
         <label className="block text-sm font-semibold text-navy-900">Phone<input type="tel" className={fieldClass} value={f.phone} onChange={set("phone")} /></label>
