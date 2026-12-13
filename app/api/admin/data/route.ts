@@ -1,7 +1,7 @@
 // Admin API: bookings, hours, settings, blocks. Requires the admin cookie.
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/schedule/db";
-import { cancel, checkGroup, createBooking, createGroup, getHours, getSettings, move, notify, notifyGroup, type Booking } from "@/lib/schedule/core";
+import { cancel, cancelMany, notifyCancelledMany, upcomingForClient, checkGroup, createBooking, createGroup, getHours, getSettings, move, notify, notifyGroup, type Booking } from "@/lib/schedule/core";
 import { isAdmin, icsKey, siteUrl } from "@/lib/schedule/auth";
 import { addDays, isDate, nowLocal } from "@/lib/schedule/time";
 
@@ -53,6 +53,25 @@ export async function POST(req: Request) {
       await cancel(db, { id: row.id });
       if (b.notifyClient) await notify(db, "cancelled", [row], siteUrl(req)).catch(() => {});
       return NextResponse.json({ ok: true });
+    }
+    case "client-upcoming": {
+      const row = await db.first<Booking>("SELECT * FROM bookings WHERE id = ?", b.id);
+      if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
+      const rows = await upcomingForClient(db, row);
+      return NextResponse.json({ bookings: rows.map((r) => ({ id: r.id, date: r.date, start_min: r.start_min, end_min: r.end_min, service_id: r.service_id, series_index: r.series_index, series_count: r.series_count, client_name: r.client_name })) });
+    }
+    case "cancel-client-upcoming": {
+      const row = await db.first<Booking>("SELECT * FROM bookings WHERE id = ?", b.id);
+      if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
+      const ids = Array.isArray(b.ids) ? b.ids.filter((x: unknown) => Number.isInteger(x)) as number[] : [];
+      if (!ids.length) return NextResponse.json({ error: "Nothing to cancel." }, { status: 400 });
+      const upcoming = await upcomingForClient(db, row);
+      const chosen = upcoming.filter((r) => ids.includes(r.id));
+      if (chosen.length !== ids.length) return NextResponse.json({ error: "This client's bookings changed since you opened this. Nothing was cancelled. Please close and try again." }, { status: 409 });
+      const changed = await cancelMany(db, ids);
+      if (changed !== ids.length) return NextResponse.json({ error: "Something changed, so nothing was cancelled. Please try again." }, { status: 409 });
+      if (b.notifyClient) await notifyCancelledMany(db, chosen, siteUrl(req)).catch(() => {});
+      return NextResponse.json({ ok: true, count: ids.length });
     }
     case "move-booking": {
       if (!isDate(b.date) || !Number.isInteger(b.start_min)) return NextResponse.json({ error: "Pick a date and time." }, { status: 400 });

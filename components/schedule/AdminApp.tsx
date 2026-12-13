@@ -299,15 +299,31 @@ export default function AdminApp({ services, initialTab = "Day", initialDate, op
         {tab === "Time off" && <BlockTab data={data} act={act} />}
         {tab === "+ Add" && <AddTab services={services} today={data.today} act={act} api={api} saved={saved} done={(d) => { setDay(d); setTab("Day"); }} />}
       </div>
-      {detail && <Detail b={detail} svc={svc(detail.service_id)} group={groupInfo(detail)} close={() => setDetail(null)} act={act} />}
+      {detail && <Detail b={detail} svc={svc(detail.service_id)} group={groupInfo(detail)} close={() => setDetail(null)} act={act} services={services} refresh={async (text: string) => { await load(); setMsg("✓ " + text); }} />}
     </div>
   );
 }
 
 type Act = (body: object, ok?: string) => Promise<boolean>;
 
-function Detail({ b, svc, group, close, act }: { b: Booking; svc?: Service; group?: { first: string; last: string; count: number }; close: () => void; act: Act }) {
+type Upcoming = { id: number; date: string; start_min: number; end_min: number; service_id: string; series_index: number; series_count: number; client_name: string };
+
+function Detail({ b, svc, group, close, act, services, refresh }: { b: Booking; svc?: Service; group?: { first: string; last: string; count: number }; close: () => void; act: Act; services: Service[]; refresh: (text: string) => Promise<void> }) {
   const [moving, setMoving] = useState(false);
+  const [upcoming, setUpcoming] = useState<Upcoming[]>([]);
+  const [confirmAll, setConfirmAll] = useState(false);
+  const [emailAll, setEmailAll] = useState(true);
+  const [allBusy, setAllBusy] = useState(false);
+  const [allErr, setAllErr] = useState("");
+  useEffect(() => {
+    let live = true;
+    fetch("/api/admin/data", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "client-upcoming", id: b.id }) })
+      .then((r) => (r.ok ? r.json() : { bookings: [] }))
+      .then((d) => { if (live) setUpcoming(d.bookings ?? []); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [b.id]);
+  const svcName = (id: string) => services.find((s) => s.id === id)?.name ?? id;
   const [date, setDate] = useState(b.date);
   const [start, setStart] = useState(b.start_min);
   const [notify, setNotify] = useState(true);
@@ -348,10 +364,37 @@ function Detail({ b, svc, group, close, act }: { b: Booking; svc?: Service; grou
             <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={override} onChange={(e) => setOverride(e.target.checked)} className="size-5" />Allow even if it overlaps</label>
             <div className="mt-4 flex gap-3"><button className={ghostBtn} onClick={() => setMoving(false)}>Back</button><button className={goldBtn + " flex-1"} onClick={async () => { if (await act({ action: "move-booking", id: b.id, date, start_min: start, notifyClient: notify, override }, "Booking moved.")) close(); }}>Save new time</button></div>
           </div>
+        ) : confirmAll ? (
+          <div className="mt-4 rounded-2xl border border-red-200 bg-white p-4" data-testid="cancel-all-confirm">
+            <p className="font-semibold text-navy-900">Cancel {upcoming.length} upcoming booking{upcoming.length === 1 ? "" : "s"} for {b.client_name}?</p>
+            <ul className="mt-3 max-h-64 divide-y divide-navy-900/10 overflow-y-auto rounded-xl border border-navy-900/10 text-sm">
+              {upcoming.map((u) => (
+                <li key={u.id} className="px-3 py-2"><p className="font-semibold text-navy-900">{fmtDate(u.date, { weekday: "short", month: "short", day: "numeric" })}, {fmtTime(u.start_min)}–{fmtTime(u.end_min)}</p><p className="text-navy-900/75">{svcName(u.service_id)}{u.series_count > 1 ? " · wk " + u.series_index + "/" + u.series_count : ""}</p></li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-navy-900/60">Past bookings are not affected.</p>
+            <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={emailAll} onChange={(e) => setEmailAll(e.target.checked)} />Email the client about the cancellation</label>
+            {allErr && <p className="mt-2 text-sm text-red-700" role="alert">{allErr}</p>}
+            <div className="mt-4 flex gap-3">
+              <button className={ghostBtn} onClick={() => { setConfirmAll(false); setAllErr(""); }}>Keep</button>
+              <button className={ghostBtn + " flex-1 !border-red-300 font-semibold text-red-700"} disabled={allBusy} onClick={async () => {
+                setAllBusy(true); setAllErr("");
+                const r = await fetch("/api/admin/data", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "cancel-client-upcoming", id: b.id, ids: upcoming.map((u) => u.id), notifyClient: emailAll }) });
+                const d = await r.json().catch(() => ({}));
+                setAllBusy(false);
+                if (!r.ok) { setAllErr(d.error ?? "Something went wrong."); return; }
+                await refresh(d.count + " bookings cancelled.");
+                close();
+              }}>{allBusy ? "Cancelling…" : "Cancel " + upcoming.length + " bookings"}</button>
+            </div>
+          </div>
         ) : (
-          <div className="mt-4 flex gap-3">
-            <button className={goldBtn + " flex-1"} onClick={() => setMoving(true)}>Move</button>
-            <button className={ghostBtn + " flex-1 text-red-700"} onClick={async () => { if (confirm("Cancel this booking? The client will get an email.") && (await act({ action: "cancel-booking", id: b.id, notifyClient: true }, "Booking cancelled."))) close(); }}>Cancel booking</button>
+          <div className="mt-4">
+            <div className="flex gap-3">
+              <button className={goldBtn + " flex-1"} onClick={() => setMoving(true)}>Move</button>
+              <button className={ghostBtn + " flex-1 text-red-700"} onClick={async () => { if (confirm("Cancel this booking? The client will get an email.") && (await act({ action: "cancel-booking", id: b.id, notifyClient: true }, "Booking cancelled."))) close(); }}>Cancel booking</button>
+            </div>
+            {upcoming.length >= 2 && <button className={ghostBtn + " mt-3 w-full !border-red-300 text-red-700"} data-testid="cancel-all" onClick={() => { setEmailAll(true); setConfirmAll(true); }}>Cancel all for {b.client_name}</button>}
           </div>
         )}
       </div>

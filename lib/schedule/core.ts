@@ -306,6 +306,48 @@ export async function notifyGroup(db: Db, rows: Booking[], siteUrl: string) {
   ].join("\n"));
 }
 
+// ---------- Cancel all upcoming bookings for one client (admin) ----------
+/** Digits of a phone number, without a leading US "1". */
+export const phoneDigits = (p: string | null | undefined) => { const d = String(p ?? "").replace(/\D/g, ""); return d.length === 11 && d.startsWith("1") ? d.slice(1) : d; };
+const sameEmail = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Upcoming = confirmed and not started yet (today's later bookings count; past ones never). */
+export async function upcomingForClient(db: Db, ref: Booking) {
+  const now = nowLocal();
+  const rows = await db.all<Booking>("SELECT * FROM bookings WHERE status = 'confirmed' AND date >= ? ORDER BY date, start_min", now.date);
+  const pd = phoneDigits(ref.phone);
+  return rows
+    .filter((r) => r.date > now.date || r.start_min > now.min)
+    .filter((r) => sameEmail(r.email, ref.email) || (pd.length >= 7 && phoneDigits(r.phone) === pd));
+}
+
+/** Cancels exactly the listed bookings, all or nothing. Fails (nothing cancelled) if any of them changed in the meantime. */
+export async function cancelMany(db: Db, ids: number[]) {
+  const marks = ids.map(() => "?").join(",");
+  const res = await db.run("UPDATE bookings SET status = 'cancelled' WHERE status = 'confirmed' AND id IN (" + marks + ") AND (SELECT COUNT(*) FROM bookings WHERE status = 'confirmed' AND id IN (" + marks + ")) = ?", ...ids, ...ids, ids.length);
+  return res.changes;
+}
+
+/** One combined cancellation email to the client (if they have an email) and one to Aaron. */
+export async function notifyCancelledMany(db: Db, rows: Booking[], siteUrl: string) {
+  const b = rows[0];
+  const line = (r: Booking) => "  - " + fmtDate(r.date, { weekday: "short", month: "short", day: "numeric" }) + " at " + fmtTime(r.start_min) + ": " + (serviceById(r.service_id)?.name ?? r.service_id) + (r.series_count > 1 ? " (week " + r.series_index + " of " + r.series_count + ")" : "");
+  const aaron = process.env.CONTACT_TO_EMAIL ?? business.email;
+  const n = rows.length;
+  const clientEmail = (rows.find((r) => r.email && r.email.trim())?.email ?? "").trim();
+  if (clientEmail) {
+    await mail(db, "client-cancelled-many", clientEmail, "Your True North K9 bookings are cancelled (" + n + ")", [
+      "Hi " + b.client_name.split(" ")[0] + ",", "",
+      "These " + n + " bookings have been cancelled:", "", ...rows.map(line), "",
+      "Want to book again? " + siteUrl + "/book", "", "Questions? Call or text Aaron at 540-847-5327.", "", "True North K9",
+    ].join("\n"));
+  }
+  await mail(db, "aaron-cancelled-many", aaron, "Cancelled " + n + " bookings: " + b.client_name, [
+    n + " upcoming bookings cancelled.", "", ...rows.map(line), "",
+    "Client: " + b.client_name, "Phone: " + b.phone, "Email: " + (clientEmail || "none"), "", "Admin: " + siteUrl + "/admin",
+  ].join("\n"));
+}
+
 export async function seriesByToken(db: Db, token: string) {
   return db.all<Booking>("SELECT * FROM bookings WHERE token = ? ORDER BY date", token);
 }
