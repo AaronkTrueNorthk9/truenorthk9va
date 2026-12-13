@@ -8,7 +8,7 @@ import SlotPicker, { type Day } from "./SlotPicker";
 
 type Service = { id: string; group: string; name: string; price: string; minutes: number; weeks: number; note?: string; publicPlace?: boolean };
 
-export default function BookingFlow({ services, initialService = null }: { services: Service[]; initialService?: string | null }) {
+export default function BookingFlow({ services, initialService = null, onPickMultiDay }: { services: Service[]; initialService?: string | null; onPickMultiDay?: () => void }) {
   const preselected = services.find((s) => s.id === initialService) ?? null;
   const [step, setStep] = useState(preselected ? 1 : 0);
   const [service, setService] = useState<Service | null>(preselected);
@@ -207,6 +207,16 @@ export default function BookingFlow({ services, initialService = null }: { servi
                       <span className="shrink-0 text-base font-semibold text-navy-900">{s.price}</span>
                     </button>
                   ))}
+                  {g === "Dog Sitting" && onPickMultiDay && (
+                    <button type="button" onClick={onPickMultiDay} className="flex min-h-14 w-full items-start justify-between gap-4 rounded-2xl border border-navy-900/12 bg-white p-4 text-left hover:border-gold-500">
+                      <span>
+                        <span className="block text-[15px] font-semibold leading-snug text-navy-900">Multi-Day Dog Sitting</span>
+                        <span className="mt-1 block text-xs text-navy-900/60">Several days in a row, one or more visits a day</span>
+                        <span className="mt-2 block text-xs leading-relaxed text-navy-900/60">Pick your days and visits once. Book 3 or more days for the multi-day rate.</span>
+                      </span>
+                      <span className="shrink-0 text-right text-base font-semibold text-navy-900">$20 / $40<span className="block text-[11px] font-normal text-navy-900/60">per visit, 3+ days</span></span>
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

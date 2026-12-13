@@ -1,7 +1,7 @@
 import type { Db, Stmt } from "./db";
 import { schedServices, serviceById, durationLabel, type SchedService } from "./services";
 import { addDays, dayDiff, fmtDate, fmtTime, isDate, nowLocal, weekday } from "./time";
-import { normalPrice, visitPrice, multidayApplies, MULTIDAY_RATE_TEXT } from "./pricing";
+import { normalPrice, visitPrice, multidayApplies, MULTIDAY_RATE_TEXT, CUSTOMER_MULTI } from "./pricing";
 import { sendEmail } from "@/lib/email";
 import { business } from "@/lib/content";
 
@@ -175,18 +175,101 @@ export async function createGroup(db: Db, input: GroupInput, opts: { override?: 
   if (hard.length || (p.conflicts.length && !opts.override)) {
     return { error: hard.length ? "Some visits can't be added because another booking starts at exactly the same time." : "Some visits overlap something already on the calendar.", conflict: true, conflicts: p.conflicts } as const;
   }
+  const out = await insertVisits(db, p.plan.map((v) => ({ date: v.date, service_id: v.service.id, start: v.start, end: v.end, price: visitPrice(v.service.id, p.days) })), input, "manual");
+  if ("error" in out) return { error: out.error, conflict: true, conflicts: [] as GroupConflict[] } as const;
+  return out;
+}
+
+/** Inserts visits as separate normal bookings (own id and manage token each) sharing one group_id. All or nothing. */
+async function insertVisits(db: Db, visits: { date: string; service_id: string; start: number; end: number; price: number }[], client: ClientInfo, source: "manual" | "online") {
   const groupId = crypto.randomUUID();
-  const stmts: Stmt[] = p.plan.map((v) => ({
+  const stmts: Stmt[] = visits.map((v) => ({
     sql: "INSERT INTO bookings (series_id, series_index, series_count, group_id, price, service_id, date, start_min, end_min, client_name, phone, email, dog_name, dog_age, breed, health_notes, address, notes, token, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    params: [crypto.randomUUID(), 1, 1, groupId, visitPrice(v.service.id, p.days), v.service.id, v.date, v.start, v.end, input.client_name, input.phone, input.email || null, input.dog_name || null, input.dog_age || null, input.breed || null, input.health_notes || null, input.address || null, input.notes || null, crypto.randomUUID().replace(/-/g, ""), "manual"],
+    params: [crypto.randomUUID(), 1, 1, groupId, v.price, v.service_id, v.date, v.start, v.end, client.client_name, client.phone, client.email || null, client.dog_name || null, client.dog_age || null, client.breed || null, client.health_notes || null, client.address || null, client.notes || null, crypto.randomUUID().replace(/-/g, ""), source],
   }));
   try {
     await db.batch(stmts);
   } catch {
-    return { error: "Something went wrong, so nothing was added. Please try again.", conflict: true, conflicts: [] as GroupConflict[] } as const;
+    return { error: "Something went wrong, so nothing was added. Please try again." } as const;
   }
   const bookings = await db.all<Booking>("SELECT * FROM bookings WHERE group_id = ? ORDER BY date, start_min", groupId);
   return { ok: true, groupId, bookings } as const;
+}
+
+// ---------- Customer multi-day dog sitting (public /book) ----------
+export type MultiItem = { date: string; service_id: string; start_min: number };
+/** kind: booked = another booking or travel buffer; unavailable = time off / outside hours; soon / far = notice rules; yours = overlaps another visit they picked. */
+export type MultiConflict = { index: number; date: string; service_id: string; start_min: number; kind: "booked" | "unavailable" | "soon" | "far" | "yours"; suggestion: number | null; open: number[] };
+
+async function planMulti(db: Db, raw: unknown) {
+  if (!Array.isArray(raw) || !raw.length) return { error: "Please pick at least one day and one visit." } as const;
+  if (raw.length > CUSTOMER_MULTI.maxVisits) return { error: "That's too many visits for one booking. Please book " + CUSTOMER_MULTI.maxDays + " days or fewer, with up to " + CUSTOMER_MULTI.maxPerDay + " visits a day." } as const;
+  const items: MultiItem[] = [];
+  for (const r of raw as Record<string, unknown>[]) {
+    const it = { date: String(r?.date ?? ""), service_id: String(r?.service_id ?? ""), start_min: Number(r?.start_min) };
+    if (!isDate(it.date) || !CUSTOMER_MULTI.serviceIds.includes(it.service_id) || !Number.isInteger(it.start_min) || it.start_min < 0 || it.start_min > 1439) return { error: "Something about those visits doesn't look right. Please start over." } as const;
+    items.push(it);
+  }
+  const dates = [...new Set(items.map((i) => i.date))].sort();
+  if (dates.length > CUSTOMER_MULTI.maxDays) return { error: "Please book " + CUSTOMER_MULTI.maxDays + " days or fewer at a time." } as const;
+  for (const d of dates) {
+    if (items.filter((i) => i.date === d).length > CUSTOMER_MULTI.maxPerDay) return { error: "Please book up to " + CUSTOMER_MULTI.maxPerDay + " visits per day." } as const;
+  }
+  const ctx = await loadCtx(db, dates[0], dates[dates.length - 1]);
+  const step = ctx.settings.slot_step_min;
+  if (items.some((i) => i.start_min % step !== 0)) return { error: "Please pick times on the half hour." } as const;
+  const len = (i: MultiItem) => serviceById(i.service_id)!.minutes;
+  const overlap = (a: MultiItem, b: MultiItem) => a.start_min < b.start_min + len(b) && b.start_min < a.start_min + len(a);
+  // Process in time order so that when two of the customer's own visits overlap, the later one is flagged.
+  const order = items.map((it, index) => ({ it, index })).sort((a, b) => a.it.date.localeCompare(b.it.date) || a.it.start_min - b.it.start_min || a.index - b.index);
+  const conflicts: MultiConflict[] = [];
+  const freeAt = (it: MultiItem, start: number, others: MultiItem[]) => {
+    const cand = { ...it, start_min: start };
+    return noticeOk(ctx, it.date, start) && !problem(ctx, it.date, start, start + len(it), { checkHours: true }) && !others.some((o) => overlap(cand, o));
+  };
+  order.forEach(({ it, index }, k) => {
+    const earlier = order.slice(0, k).filter((o) => o.it.date === it.date).map((o) => o.it);
+    const end = it.start_min + len(it);
+    let kind: MultiConflict["kind"] | null = null;
+    if (!noticeOk(ctx, it.date, it.start_min)) kind = dayDiff(ctx.now.date, it.date) > ctx.settings.max_days_ahead ? "far" : "soon";
+    else {
+      const why = problem(ctx, it.date, it.start_min, end, { checkHours: true });
+      if (why) kind = why.startsWith("overlaps") ? "booked" : "unavailable";
+      else if (earlier.some((o) => overlap(it, o))) kind = "yours";
+    }
+    if (!kind) return;
+    const others = items.filter((o, oi) => oi !== index && o.date === it.date);
+    const h = ctx.hours.find((x) => x.weekday === weekday(it.date));
+    const open: number[] = [];
+    if (h && h.enabled) for (let s = h.start_min; s + len(it) <= h.end_min; s += step) if (freeAt(it, s, others)) open.push(s);
+    let suggestion: number | null = null;
+    for (const s of open) {
+      const d = Math.abs(s - it.start_min), best = suggestion === null ? Infinity : Math.abs(suggestion - it.start_min);
+      if (d < best || (d === best && s > suggestion!)) suggestion = s; // ties go to the later time
+    }
+    conflicts.push({ index, date: it.date, service_id: it.service_id, start_min: it.start_min, kind, suggestion, open });
+  });
+  conflicts.sort((a, b) => a.index - b.index);
+  const days = dates.length;
+  const prices = items.map((i) => visitPrice(i.service_id, days));
+  return { ok: true, items, conflicts, days, prices, total: prices.reduce((n, p) => n + p, 0), noticeHours: ctx.settings.min_notice_hours } as const;
+}
+
+/** Checks every visit a customer picked. Saves nothing. */
+export async function checkMulti(db: Db, raw: unknown) {
+  const p = await planMulti(db, raw);
+  if ("error" in p) return { error: p.error } as const;
+  return { ok: true, count: p.items.length, days: p.days, prices: p.prices, total: p.total, noticeHours: p.noticeHours, conflicts: p.conflicts } as const;
+}
+
+/** Books all of a customer's multi-day visits at once (auto-confirmed), or none of them if anything is no longer free. */
+export async function createMulti(db: Db, raw: unknown, client: ClientInfo) {
+  const p = await planMulti(db, raw);
+  if ("error" in p) return { error: p.error } as const;
+  if (p.conflicts.length) return { error: "Some times were just taken or are no longer available.", conflict: true, conflicts: p.conflicts, prices: p.prices, total: p.total, days: p.days, noticeHours: p.noticeHours } as const;
+  const out = await insertVisits(db, p.items.map((i, n) => ({ date: i.date, service_id: i.service_id, start: i.start_min, end: i.start_min + serviceById(i.service_id)!.minutes, price: p.prices[n] })), client, "online");
+  if ("error" in out) return { error: "Sorry, one of those times was just taken, so nothing was booked. Please check your times again.", conflict: true, conflicts: [] as MultiConflict[], prices: p.prices, total: p.total, days: p.days, noticeHours: p.noticeHours } as const;
+  return out;
 }
 
 /** One combined email to the client (if they have an email) and one to Aaron for a whole group. */
@@ -216,8 +299,8 @@ export async function notifyGroup(db: Db, rows: Booking[], siteUrl: string) {
       "No payment is taken online. You'll pay Aaron in person.", "", "True North K9",
     ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n"));
   }
-  await mail(db, "aaron-booked-group", aaron, "Booked " + rows.length + " visits: " + b.client_name + " (" + range + ")", [
-    rows.length + " visits added.", "", ...lines, "", ...kinds.map((k) => "Service: " + k), rateLine, "Total: $" + total, "",
+  await mail(db, "aaron-booked-group", aaron, (b.source === "online" ? "New online booking, " : "Booked ") + rows.length + " visits: " + b.client_name + " (" + range + ")", [
+    rows.length + " visits " + (b.source === "online" ? "booked online by the client (auto-confirmed)." : "added.") , "", ...lines, "", ...kinds.map((k) => "Service: " + k), rateLine, "Total: $" + total, "",
     "Client: " + b.client_name, "Phone: " + b.phone, "Email: " + (b.email || "none"), "Dog: " + (b.dog_name || "-"),
     "Address/area: " + (b.address || "-"), "Notes: " + (b.notes || "-"), "", "Admin: " + siteUrl + "/admin",
   ].join("\n"));
@@ -307,14 +390,33 @@ export async function notify(db: Db, kind: "booked" | "cancelled" | "moved", row
   ].join("\n"));
 }
 
-/** Sends reminders for confirmed bookings starting within the next 24 hours. Run hourly (Cloudflare Cron Trigger). */
+/** Sends reminders for confirmed bookings starting within the next 24 hours. Run hourly (Cloudflare Cron Trigger).
+ *  Visits that belong to a multi-day group get ONE reminder per day listing that day's visits, not one per visit. */
 export async function sendDueReminders(db: Db, siteUrl: string) {
   const now = nowLocal();
-  const rows = await db.all<Booking>("SELECT * FROM bookings WHERE status = 'confirmed' AND reminder_sent = 0 AND date BETWEEN ? AND ?", now.date, addDays(now.date, 1));
+  const rows = await db.all<Booking>("SELECT * FROM bookings WHERE status = 'confirmed' AND reminder_sent = 0 AND date BETWEEN ? AND ? ORDER BY date, start_min", now.date, addDays(now.date, 1));
+  const away = (b: Booking) => dayDiff(now.date, b.date) * 1440 + b.start_min - now.min;
   let sent = 0;
+  const doneGroups = new Set<string>();
   for (const b of rows) {
-    const away = dayDiff(now.date, b.date) * 1440 + b.start_min - now.min;
-    if (away <= 0 || away > 24 * 60) continue;
+    if (away(b) <= 0 || away(b) > 24 * 60) continue;
+    if (b.group_id) {
+      const key = b.group_id + "|" + b.date;
+      if (doneGroups.has(key)) continue;
+      doneGroups.add(key);
+      const day = rows.filter((r) => r.group_id === b.group_id && r.date === b.date);
+      if (b.email) {
+        await mail(db, "reminder-group", b.email, "Reminder: True North K9 visits " + fmtDate(b.date, { weekday: "long" }), [
+          "Hi " + b.client_name.split(" ")[0] + ",", "",
+          "A reminder of your visits on " + fmtDate(b.date) + ":", "",
+          ...day.map((r) => "  - " + fmtTime(r.start_min) + " " + (serviceById(r.service_id)?.name ?? r.service_id)), "",
+          b.address ? "Location: " + b.address : "", "", "Need to change a visit? Call or text Aaron at 540-847-5327.", "", "True North K9",
+        ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n"));
+      }
+      for (const r of day) await db.run("UPDATE bookings SET reminder_sent = 1 WHERE id = ?", r.id);
+      sent++;
+      continue;
+    }
     const s = serviceById(b.service_id)!;
     if (b.email) {
       await mail(db, "reminder", b.email, "Reminder: True North K9 tomorrow at " + fmtTime(b.start_min), [

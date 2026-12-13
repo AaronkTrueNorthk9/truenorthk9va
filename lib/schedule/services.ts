@@ -35,6 +35,7 @@ export const siteToBooking: Record<string, string> = {
   "cgc-test": "cgc-test",
   "30-minute-visit": "visit-30",
   "1-hour-visit": "visit-60",
+  "multi-day-sitting": "multi-day", // opens the multi-day flow on /book (not a normal schedule service)
 };
 
 /** Where a site service's "Book Now" goes: straight to booking with the service picked, or the request form. */

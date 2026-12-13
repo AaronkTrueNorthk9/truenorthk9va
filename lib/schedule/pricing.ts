@@ -25,3 +25,6 @@ export const multidayApplies = (serviceIds: string[], days: number) =>
 export const MULTIDAY_RATE_TEXT = "Multi-day rate: " +
   Object.entries(MULTIDAY_RATES).map(([id, p]) => "$" + p + " per " + (id === "visit-30" ? "30-min" : id === "visit-60" ? "1-hour" : id) + " visit").join(", ") +
   " (" + MULTIDAY_MIN_DAYS + "+ days)";
+
+/** Limits for the customer-facing multi-day dog sitting booking on /book. */
+export const CUSTOMER_MULTI = { maxDays: 14, maxPerDay: 3, serviceIds: ["visit-30", "visit-60"], maxVisits: 42 };
