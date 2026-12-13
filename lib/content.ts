@@ -133,6 +133,7 @@ export const services: Service[] = [
     id: "multi-day-sitting",
     category: "care",
     name: "Multi-Day Dog Sitting",
+    price: "$20 / $40",
     description:
       "For trips lasting several days, Aaron can create a dog-sitting package tailored to your schedule and your dog’s needs. The package can include multiple daily visits of 30 minutes or one hour, with the timing and care arranged around your dog’s usual routine.",
   },

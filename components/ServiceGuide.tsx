@@ -26,7 +26,7 @@ export function Price({ service, compact = false }: { service: Service; compact?
       </p>
       {service.price && (
         <p className="mt-2 text-sm text-navy-900/65">
-          {service.category === "care" ? "per visit" : service.id === "private-training" ? "per hour" : service.id === "cgc-test" ? "per test" : "complete course"}
+          {service.id === "multi-day-sitting" ? "per visit (3+ days)" : service.category === "care" ? "per visit" : service.id === "private-training" ? "per hour" : service.id === "cgc-test" ? "per test" : "complete course"}
         </p>
       )}
     </div>
